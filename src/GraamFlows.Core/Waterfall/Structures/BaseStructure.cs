@@ -508,6 +508,19 @@ public abstract class BaseStructure : IWaterfall
         // received equals surrendered. M-2R + M-2I now sums to M-2A + M-2B, because the
         // published coupons are designed to. The pass-through summed to 1.696x that.
 
+        // A PRINCIPAL-ONLY exchange class (every one of its tranches sent as cashflowType "PO")
+        // receives its components' principal and none of their interest: a coupon strip's PO
+        // class carries the principal while its interest-only sibling carries the coupon. The
+        // stated-coupon split below cannot express that, because a stated 0% coupon is
+        // indistinguishable from one never sent (the controller reads a missing FixedCoupon as
+        // 0) and so falls back to the full pass-through. Only a class that is PO in every
+        // tranche: one mixing PO with paying tranches is not principal-only, and keeps the
+        // pass-through rather than a partial split.
+        var classTranches = exchClass.DynamicTranches;
+        if (classTranches != null && classTranches.Count > 0 &&
+            classTranches.All(t => t.Tranche.CashflowTypeEnum == CashflowType.PrincipalOnly))
+            return;
+
         // Interest is credited to the component's DynamicTranche cashflows, not the
         // DynamicClass wrapper (which aggregates principal but not interest), so read
         // it from the tranches before applying the exchange share.
