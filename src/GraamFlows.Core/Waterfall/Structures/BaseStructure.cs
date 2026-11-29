@@ -56,6 +56,55 @@ public abstract class BaseStructure : IWaterfall
     /// <summary>A notional reference to one subgroup's collateral: "SUBGROUP_1B".</summary>
     public const string SubgroupNotionalPrefix = "SUBGROUP_";
 
+    /// <summary>
+    ///     What a notional on subgroups' collateral (<paramref name="references" /> naming
+    ///     "SUBGROUP_k", one or several) is paid down this period, or null when it names none or
+    ///     none of them has a row this period (each paid off, so the notional pays nothing). The
+    ///     notional falls as their balance does, from the share of it the notional began the period
+    ///     at: one share for all of them, as the document states one percentage of their Trust
+    ///     Assets together. Each subgroup must be one the class's group's collateral states.
+    /// </summary>
+    protected static (double Unscheduled, double Scheduled, double Loss)? SubgroupNotional(DynamicGroup dynGroup,
+        IEnumerable<PeriodCashflows> periodCfs, DynamicClass notionalClass, IEnumerable<string> references,
+        DateTime cashflowDate)
+    {
+        var keys = references.Select(r => r.Trim())
+            .Where(n => n.StartsWith(SubgroupNotionalPrefix, StringComparison.Ordinal))
+            .Select(n => n[SubgroupNotionalPrefix.Length..]).ToList();
+        if (keys.Count == 0)
+            return null;
+        var periodCf = periodCfs.SingleOrDefault(pcf => pcf.GroupNum == dynGroup.GroupNum);
+        if (periodCf == null)
+            return null;
+        var stated = periodCf.StatedSubgroups;
+        var present = new List<SubgroupPrincipal>();
+        foreach (var key in keys)
+        {
+            if (stated == null || !stated.Contains(key))
+                throw new DealModelingException(dynGroup.Deal.DealName,
+                    $"Notional class '{notionalClass.Tranche.TrancheName}' follows subgroup {key}, which " +
+                    "the collateral does not state.");
+            // Stated in the run but not this period: paid off, so it adds nothing.
+            if (periodCf.Subgroups != null && periodCf.Subgroups.TryGetValue(key, out var sub))
+                present.Add(sub);
+        }
+
+        if (present.Count == 0)
+            return null;
+        // Summed in the order stated, so one subgroup's is exactly its own row's.
+        double begin = 0, unscheduled = 0, scheduled = 0, loss = 0;
+        foreach (var sub in present)
+        {
+            begin += sub.BeginBalance;
+            unscheduled += sub.Unscheduled + sub.Recovery;
+            scheduled += sub.Scheduled;
+            loss += sub.Loss;
+        }
+
+        var share = begin > 0.01 ? notionalClass.BeginBalance(cashflowDate) / begin : 0;
+        return (unscheduled * share, scheduled * share, loss * share);
+    }
+
     protected void PayNotionalClasses(DateTime cashflowDate, IEnumerable<DynamicGroup> dynGroups,
         IEnumerable<PeriodCashflows> periodCfs)
     {
@@ -131,26 +180,14 @@ public abstract class BaseStructure : IWaterfall
                         notionalClass.Writedown(cashflowDate, exchCf.Sum(cf => cf.Writedown) * prop);
                     }
 
-                // pay notionals off of a subgroup's collateral ("SUBGROUP_1B"): the notional falls
-                // as the subgroup's balance does, from the share of it the notional began the
-                // period at, as a group's notional does from the group's.
-                foreach (var key in notionals.Where(n => n.StartsWith(SubgroupNotionalPrefix, StringComparison.Ordinal))
-                             .Select(n => n[SubgroupNotionalPrefix.Length..]))
+                // pay notionals off of subgroups' collateral ("SUBGROUP_1B", or "SUBGROUP_6B,SUBGROUP_6C"
+                // for "100% of the Subgroup 6B and 6C Trust Assets"): the notional falls as their
+                // balance does, from the share of it the notional began the period at, as a group's
+                // notional does from the group's.
+                if (SubgroupNotional(dynGroup, periodCfs, notionalClass, notionals, cashflowDate) is { } subs)
                 {
-                    var periodCf = periodCfs.SingleOrDefault(pcf => pcf.GroupNum == dynGroup.GroupNum);
-                    if (periodCf == null)
-                        continue;
-                    var stated = periodCf.StatedSubgroups;
-                    if (stated == null || !stated.Contains(key))
-                        throw new DealModelingException(dynGroup.Deal.DealName,
-                            $"Notional class '{notionalClass.Tranche.TrancheName}' follows subgroup {key}, which " +
-                            "the collateral does not state.");
-                    // Stated in the run but not this period: paid off, so the notional pays nothing.
-                    if (periodCf.Subgroups == null || !periodCf.Subgroups.TryGetValue(key, out var sub))
-                        continue;
-                    var share = sub.BeginBalance > 0.01 ? notionalClass.BeginBalance(cashflowDate) / sub.BeginBalance : 0;
-                    notionalClass.Pay(cashflowDate, (sub.Unscheduled + sub.Recovery) * share, sub.Scheduled * share);
-                    notionalClass.Writedown(cashflowDate, sub.Loss * share);
+                    notionalClass.Pay(cashflowDate, subs.Unscheduled, subs.Scheduled);
+                    notionalClass.Writedown(cashflowDate, subs.Loss);
                 }
 
                 // pay notionals off of groups
@@ -218,8 +255,18 @@ public abstract class BaseStructure : IWaterfall
             }
 
             double usp = 0, sp = 0, wd = 0;
-            var notional = NotionalReferenceOf(groups, exchClass);
-            if (notional != null)
+            var stated = exchClass.DealStructure?.NotionalReference;
+            var notional = IsSubgroupNotional(stated) ? null : NotionalReferenceOf(groups, exchClass);
+            if (IsSubgroupNotional(stated))
+            {
+                // An interest-only exchange class whose notional the document states on subgroups'
+                // collateral ("100% of the Subgroup 6B and 6C Trust Assets"): it falls as their
+                // balance does, as a notional class's on them does (PayNotionalClasses).
+                if (SubgroupNotional(exchClass.DynamicGroup, cfs, exchClass, stated!.Split(','), cashflowDate) is
+                    { } subs)
+                    (usp, sp, wd) = (subs.Unscheduled, subs.Scheduled, subs.Loss);
+            }
+            else if (notional != null)
             {
                 // Its notional follows the classes the document states, at its share of their
                 // original balance, as a notional class's does (PayNotionalClasses): not the
@@ -392,6 +439,11 @@ public abstract class BaseStructure : IWaterfall
     ///     null. A name the deal does not carry is refused, never skipped: skipping it would cut
     ///     the notional by less than the document says.
     /// </summary>
+    /// <summary>True when an exchange class's stated notional is on subgroups' collateral.</summary>
+    private static bool IsSubgroupNotional(string? stated) =>
+        !string.IsNullOrWhiteSpace(stated) && stated.Split(',')
+            .All(r => r.Trim().StartsWith(SubgroupNotionalPrefix, StringComparison.Ordinal));
+
     private static List<DynamicClass>? NotionalReferenceOf(IReadOnlyList<DynamicGroup> dynGroups, DynamicClass exchClass)
     {
         var dynGroup = exchClass.DynamicGroup;

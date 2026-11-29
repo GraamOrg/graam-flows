@@ -151,12 +151,32 @@ public static class UnifiedWaterfallBuilder
         return new Dictionary<string, double>(t.NotionalWeights);
     }
 
+    /// <summary>A notional reference to a subgroup's collateral: "SUBGROUP_1B".</summary>
+    private static bool IsSubgroupReference(string reference) =>
+        reference.StartsWith("SUBGROUP_", StringComparison.Ordinal) && reference.Length > 9;
+
     private static string? ExchangeNotional(TrancheDto t, IReadOnlyDictionary<string, TrancheDto> byName)
     {
         var refs = (t.NotionalReference ?? "").Split(',')
             .Select(r => r.Trim()).Where(r => r.Length > 0).ToList();
         if (refs.Count == 0 || !string.Equals(t.CashflowType, "IO", StringComparison.OrdinalIgnoreCase))
             return null;
+        // On subgroups' collateral (a Ginnie Mae MX class's "100% of the Subgroup 6B and 6C Trust
+        // Assets"): it falls as their balance does (BaseStructure.SubgroupNotional). Subgroups only,
+        // each once; that its group's collateral states each is checked when the run reads its rows.
+        if (refs.Any(IsSubgroupReference))
+        {
+            if (!refs.All(IsSubgroupReference))
+                throw new InvalidOperationException(
+                    $"'{t.TrancheName}' states a notional on '{t.NotionalReference}', which mixes " +
+                    "subgroups' collateral with classes. State the classes, or subgroups only.");
+            if (refs.Distinct().Count() != refs.Count)
+                throw new InvalidOperationException(
+                    $"'{t.TrancheName}' states a notional on '{t.NotionalReference}', which names a " +
+                    "subgroup twice.");
+            return string.Join(",", refs);
+        }
+
         foreach (var r in refs)
         {
             if (!byName.TryGetValue(r, out var followed))
@@ -312,15 +332,21 @@ public static class UnifiedWaterfallBuilder
             throw new InvalidOperationException(
                 $"'{t.TrancheName}' states payFrom 'Notional' but names nothing its notional follows. " +
                 "State the classes (\"A1,A2\") or the collateral group (\"GROUP_1\") in notionalReference.");
-        // A subgroup's collateral ("SUBGROUP_1B", the collateral stated by subgroup): alone, as a
-        // group's is; that the collateral states it is checked when the run reads its rows.
+        // Subgroups' collateral ("SUBGROUP_1B", or "SUBGROUP_3B,SUBGROUP_3C" for one percentage of
+        // several subgroups' Trust Assets together; the collateral stated by subgroup): subgroups
+        // only, as a group's is alone; that the collateral states each is checked when the run reads
+        // its rows.
         if (refs.FirstOrDefault(r => r.StartsWith("SUBGROUP_", StringComparison.Ordinal) && r.Length > 9) is { } sub)
         {
-            if (refs.Count > 1)
+            if (refs.Count > 1 && !refs.All(IsSubgroupReference))
                 throw new InvalidOperationException(
                     $"'{t.TrancheName}' states a notional on '{t.NotionalReference}', which mixes a " +
-                    $"subgroup's collateral with other references. State \"{sub}\" alone.");
-            return (stated, sub);
+                    $"subgroup's collateral with other references. State \"{sub}\" alone, or subgroups only.");
+            if (refs.Distinct().Count() != refs.Count)
+                throw new InvalidOperationException(
+                    $"'{t.TrancheName}' states a notional on '{t.NotionalReference}', which names a " +
+                    "subgroup twice.");
+            return (stated, string.Join(",", refs));
         }
 
         if (refs.FirstOrDefault(poolReferences.Contains) is { } pool)
@@ -432,9 +458,19 @@ public static class UnifiedWaterfallBuilder
     {
         var names = components.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .ToList();
+        var onSubgroups = false;
         if (byName.TryGetValue(exchange, out var t) && ExchangeNotional(t, byName) is { } notional)
-            names.AddRange(notional.Split(','));
+        {
+            // Subgroups' collateral is its components' group's: it names no class.
+            onSubgroups = notional.Split(',').All(IsSubgroupReference);
+            if (!onSubgroups)
+                names.AddRange(notional.Split(','));
+        }
         var groups = names.Select(n => classGroups.GetValueOrDefault(n, MainGroup)).Distinct().ToList();
+        if (onSubgroups && groups.Count != 1)
+            throw new InvalidOperationException(
+                $"'{exchange}' states a notional on subgroups' collateral, and its components are in " +
+                "more than one group: a notional on subgroups follows its own group's collateral.");
         return groups.Count == 1 ? groups.Single() : SharedGroup;
     }
 
