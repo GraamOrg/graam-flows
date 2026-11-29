@@ -75,6 +75,9 @@ public class Tranche : ITranche
 
     [Database("Coupon_Formula")] public string CouponFormula { get; set; }
 
+    /// <inheritdoc cref="ITranche.StatedCoupon" />
+    public bool StatedCoupon { get; set; }
+
     [Database("Description")] public string Description { get; set; }
 
     [Database("Interest_Priority")] public int InterestPriority { get; set; }

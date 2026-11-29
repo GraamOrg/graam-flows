@@ -51,6 +51,14 @@ public interface ITranche
     /// <summary>A CMBS vertical interest: it takes its percentage of every amount distributed.</summary>
     bool VerticalInterest { get; }
     string CouponFormula { get; }
+
+    /// <summary>
+    ///     The class's Formula coupon is its OWN stated coupon (a printed rate the document gives the
+    ///     class, written as a formula, e.g. a floater's first-period Initial Interest Rate wrapped around
+    ///     its formula), not one derived from the deal (a WAC of its components). An exchange class marked
+    ///     so splits its components' interest by it, as one with a Fixed or Floating coupon does.
+    /// </summary>
+    bool StatedCoupon => false;
     string Description { get; }
     int InterestPriority { get; }
     ReserveAccountConfig? ReserveConfig { get; }
