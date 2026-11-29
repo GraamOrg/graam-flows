@@ -1020,8 +1020,9 @@ public class GroupWaterfallDto
     ///     The group's Trust Assets are classes of other deals (an agency re-REMIC's Underlying
     ///     Certificates): each child deal is run whole, by this same waterfall, on its own loans' rows in
     ///     the request's collateral, and the group is paid from the held fraction of each held class's
-    ///     cashflows, which become the group's collateral rows. A group that states underlying deals has
-    ///     no collateral rows of its own. Absent, the group is paid from its own rows, as before.
+    ///     cashflows, which become the group's collateral rows. A group may have loans of its own as well
+    ///     (pools and Underlying Certificates in one Trust Asset Group): each month its own row and the held
+    ///     classes' cash are summed. Absent, the group is paid from its own rows, as before.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<UnderlyingDealDto>? Underlying { get; set; }
@@ -1059,7 +1060,8 @@ public class UnderlyingDealDto
 
     /// <summary>
     ///     For a child of several groups: each of the child's group numbers ("1", "2", ...) -> the group
-    ///     number its rows carry in the request's collateral. Every one of the child's groups is stated.
+    ///     number its rows carry in the request's collateral. Every group of the child's with loans of its
+    ///     own is stated: each group that holds no underlying deal, and each that holds one and has loans too.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? CollateralGroups { get; set; }

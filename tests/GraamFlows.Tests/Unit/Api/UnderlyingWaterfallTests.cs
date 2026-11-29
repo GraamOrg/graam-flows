@@ -804,11 +804,114 @@ public class UnderlyingWaterfallTests
         Refusal(Request(r => G2(r).Holdings[0].Fraction = fraction)).Should().Contain("at most 1");
     }
 
-    [Fact]
-    public void A_group_with_underlying_certificates_and_loans_of_its_own_is_refused()
+    // ------------------------------------------------------------------------------- mixed groups
+
+    /// <summary>
+    ///     A mixed group: MIXED's one group has a pool of its own (group 1's loans, 50m) and holds 50% of the
+    ///     child's BC. Its one class, M, bears the group's net WAC and pays it through.
+    /// </summary>
+    private static WaterfallRequest Mixed(Action<WaterfallRequest>? edit = null)
     {
-        Refusal(Request(r => r.CollateralCashflows.AddRange(GroupOneCollateral().Select(p => { p.GroupNum = "2"; return p; }))))
-            .Should().Contain("group 2 states underlying certificates and also has collateral rows of its own");
+        var request = new WaterfallRequest
+        {
+            ProjectionDate = ChildFirstPay.AddMonths(-1),
+            CollateralCashflows = GroupOneCollateral().Concat(ChildCollateral()).ToList(),
+            Deal = new DealDto
+            {
+                DealName = "MIXED", WaterfallType = "ComposableStructure", InterestTreatment = "Guaranteed",
+                Tranches = new List<TrancheDto> { Class("M", Pool1 + 0.5 * Bc, ParentFirstPay) },
+                UnifiedWaterfall = new UnifiedWaterfallDto
+                {
+                    ExecutionOrder = Order, Steps = Steps(new[] { "M" }, new[] { "M" }),
+                    Underlying = new List<UnderlyingDealDto> { Holding(ChildDeal(), ("BC", 0.5)) }
+                }
+            }
+        };
+        edit?.Invoke(request);
+        return request;
+    }
+
+    [Fact]
+    public void A_group_of_a_pool_and_half_a_child_class_is_paid_the_pools_cash_plus_half_the_classs_to_1e6()
+    {
+        var m = Ok(Mixed()).TrancheCashflows["M"];
+        var pool = GroupOneCollateral();
+        var bc = ChildReference().TakeWhile(c => c.BcBegin > 0).ToList();
+        m.Should().HaveCount(Math.Max(pool.Count, bc.Count));
+        for (var i = 0; i < m.Count; i++)
+        {
+            var label = $"period {i + 1}";
+            var (poolPrin, poolInt, poolBal) = i < pool.Count
+                ? (pool[i].ScheduledPrincipal + pool[i].UnscheduledPrincipal, pool[i].NetInterest, pool[i].Balance)
+                : (0.0, 0.0, 0.0);
+            var (bcPrin, bcInt, bcBal) = i < bc.Count ? (bc[i].BcPrincipal, bc[i].BcInterest, bc[i].BcEnd) : (0.0, 0.0, 0.0);
+            (m[i].ScheduledPrincipal + m[i].UnscheduledPrincipal).Should().BeApproximately(poolPrin + 0.5 * bcPrin, Tol, label);
+            m[i].Interest.Should().BeApproximately(poolInt + 0.5 * bcInt, Tol, label);
+            m[i].Balance.Should().BeApproximately(poolBal + 0.5 * bcBal, Tol, label);
+        }
+    }
+
+    [Fact]
+    public void A_mixed_groups_collateral_is_its_own_rows_plus_its_holdings_reported_apart()
+    {
+        var response = Ok(Mixed(r => r.IncludeCollateralCashflows = true));
+        var held = response.UnderlyingCashflows!.Single().GroupCollateral;
+        var pool = GroupOneCollateral();
+        var paid = response.CollateralCashflows!.Where(r => r.GroupNum == "1").OrderBy(r => r.CashflowDate).ToList();
+        paid.Should().HaveCount(Math.Max(pool.Count, held.Count));
+        for (var i = 0; i < paid.Count; i++)
+        {
+            var label = $"period {i + 1}";
+            var own = i < pool.Count ? pool[i].BeginBalance : 0;
+            var h = i < held.Count ? held[i].BeginBalance : 0;
+            paid[i].BeginBalance.Should().BeApproximately(own + h, Tol, label);
+        }
+
+        held[0].BeginBalance.Should().BeApproximately(0.5 * Bc, Tol, "groupCollateral is the holdings' share alone");
+    }
+
+    [Fact]
+    public void A_childs_mixed_group_is_tagged_and_paid_from_its_loans_and_its_holding()
+    {
+        // L1's one group has loans of its own (tagged POOLA, half the pool's size) and holds all of L2's class.
+        var l2 = Trust("L2");
+        var l1 = Holding(Trust("L1", 1.5 * ChildPool), Holds(l2, tag: "POOL"));
+        var l0 = Holding(Trust("L0", 1.5 * ChildPool), Holds(l1, tag: "POOLA"));
+        var response = Ok(On(l0, ("POOL", 1.0), ("POOLA", 0.5)));
+        PaysItsShareOfThePool(response.TrancheCashflows["PL0"], 1.5);
+        PaysItsShareOfThePool(response.UnderlyingDeals!["L1"].TrancheCashflows["PL1"], 1.5);
+        PaysItsShareOfThePool(response.UnderlyingDeals!["L2"].TrancheCashflows["PL2"], 1.0);
+    }
+
+    [Fact]
+    public void A_mixed_group_holding_an_interest_only_class_is_refused()
+    {
+        Refusal(Mixed(r => r.Deal.UnifiedWaterfall!.Underlying![0].Holdings[0].Class = "IO"))
+            .Should().Contain("group 1 has loans of its own and holds interest-only classes");
+    }
+
+    [Fact]
+    public void A_mixed_group_whose_loans_pay_on_another_day_of_the_month_is_refused()
+    {
+        Refusal(Mixed(r =>
+            {
+                foreach (var row in r.CollateralCashflows.Where(x => x.GroupNum == "1"))
+                    row.CashflowDate = row.CashflowDate.AddDays(2);
+            }))
+            .Should().Contain("group 1's own loans pay on 2026-10-18 and its underlying certificates on 2026-10-16");
+    }
+
+    [Fact]
+    public void A_tag_for_a_group_the_child_does_not_have_is_refused()
+    {
+        Refusal(Request(r =>
+        {
+            foreach (var g in r.Deal.UnifiedWaterfall!.Groups!)
+            {
+                g.Underlying![0].CollateralGroup = null;
+                g.Underlying[0].CollateralGroups = new Dictionary<string, string> { ["1"] = ChildRows, ["7"] = "7:SYNTH_CHILD" };
+            }
+        })).Should().Contain("is modelled whole");
     }
 
     [Fact]

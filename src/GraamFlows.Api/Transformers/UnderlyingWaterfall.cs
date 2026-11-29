@@ -325,12 +325,14 @@ public static class UnderlyingWaterfall
             var where = $"Deal {deal.DealName}: group {groupNum}'s underlying {name}";
             var map = RowGroups(u, where);
             var loanGroups = LoanGroupsOf(child);
-            if (!loanGroups.SetEquals(map.Keys))
+            var childGroups = OwnGroups(child);
+            if (!loanGroups.IsSubsetOf(map.Keys) || !map.Keys.All(childGroups.Contains))
                 throw new InvalidOperationException(
                     $"{where} is modelled whole: the collateral rows of each of its groups paid from loans must be " +
-                    $"stated (groups {Names(loanGroups)}), and are stated for groups {Names(map.Keys)}. State " +
-                    "collateralGroup for a child of one group, or collateralGroups (each of the child's groups -> " +
-                    "the group its rows carry).");
+                    $"stated (groups {Names(loanGroups)}, and any group holding underlying certificates that also has " +
+                    $"loans of its own, of groups {Names(childGroups)}), and are stated for groups {Names(map.Keys)}. " +
+                    "State collateralGroup for a child of one group, or collateralGroups (each of the child's groups " +
+                    "-> the group its rows carry).");
 
             if (u.Holdings == null || u.Holdings.Count == 0)
                 throw new InvalidOperationException($"{where} states no holdings: say which class, and what fraction of it, the group holds.");
@@ -359,13 +361,6 @@ public static class UnderlyingWaterfall
                 level.Add(run);
             plans.Add(new Plan(groupNum, u, run));
         }
-
-        // A group is paid from its underlying classes or from its own loans, not both.
-        foreach (var groupNum in plans.Select(p => p.GroupNum).Distinct())
-            if (request.CollateralCashflows.Any(r => r.GroupNum == groupNum))
-                throw new InvalidOperationException(
-                    $"Deal {deal.DealName}: group {groupNum} states underlying certificates and also has collateral rows of " +
-                    "its own. A group holding underlying certificates is paid from them alone.");
 
         // Run each child not yet run, on its own rows (its groups renumbered as the child states them)
         // plus the rows of every trust below it, which it hands further down.
@@ -423,13 +418,15 @@ public static class UnderlyingWaterfall
             run.Response = response;
         }
 
-        // Mint each underlying group's rows.
+        // Mint each underlying group's rows. A group with loans of its own as well (a mixed group: pools
+        // and Underlying Certificates in one Trust Asset Group) is paid from both: each month the held
+        // classes' cash is added to its own row's.
         var claimed = new HashSet<string>(level.SelectMany(r => r.Rows), StringComparer.Ordinal);
         var collateral = request.CollateralCashflows.Where(r => !claimed.Contains(r.GroupNum)).ToList();
         foreach (var group in plans.GroupBy(p => p.GroupNum))
         {
-            var minted = Mint(deal.DealName, group.Key, group.ToList());
-            collateral.AddRange(minted);
+            var (minted, io) = Mint(deal.DealName, group.Key, group.ToList());
+            AddToGroup(collateral, deal.DealName, group.Key, minted, io);
             foreach (var p in group)
                 all.Holdings.Add((tree.Chain.Count, new UnderlyingCashflowsDto
                 {
@@ -456,6 +453,66 @@ public static class UnderlyingWaterfall
             }
 
         return new Resolved(collateral, holdings, deals);
+    }
+
+    /// <summary>
+    ///     Put a group's minted rows into the collateral. A group with no rows of its own takes them as they
+    ///     are. A mixed group's own row for a month becomes the sum of it and that month's minted row:
+    ///     balances, principal, interest, net interest and prepayment penalties added, the rates weighted
+    ///     by begin balance; its other fields (defaults, losses, fees, delinquency) are its loans' alone.
+    ///     A month only one side pays keeps that side's row.
+    /// </summary>
+    private static void AddToGroup(List<PeriodCashflowDto> collateral, string dealName, string groupNum,
+        List<PeriodCashflowDto> minted, bool io)
+    {
+        var own = new Dictionary<(int, int), int>();
+        for (var i = 0; i < collateral.Count; i++)
+            if (collateral[i].GroupNum == groupNum)
+            {
+                var r = collateral[i];
+                if (!own.TryAdd((r.CashflowDate.Year, r.CashflowDate.Month), i))
+                    throw new InvalidOperationException(
+                        $"Deal {dealName}: group {groupNum} has two collateral rows of its own in {r.CashflowDate:yyyy-MM}; " +
+                        "a group holding underlying certificates is paid month by month.");
+            }
+
+        if (own.Count == 0)
+        {
+            collateral.AddRange(minted);
+            return;
+        }
+
+        if (io)
+            throw new InvalidOperationException(
+                $"Deal {dealName}: group {groupNum} has loans of its own and holds interest-only classes of its underlying " +
+                "deals. Its collateral balance would add a notional to its loans' balance; this is not modelled yet.");
+
+        foreach (var m in minted)
+        {
+            if (!own.TryGetValue((m.CashflowDate.Year, m.CashflowDate.Month), out var i))
+            {
+                collateral.Add(m);
+                continue;
+            }
+
+            var r = collateral[i];
+            if (r.CashflowDate != m.CashflowDate)
+                throw new InvalidOperationException(
+                    $"Deal {dealName}: group {groupNum}'s own loans pay on {r.CashflowDate:yyyy-MM-dd} and its underlying " +
+                    $"certificates on {m.CashflowDate:yyyy-MM-dd}: a group paid on two days of a month is not modelled yet.");
+            var sum = Copy(r);
+            var begin = r.BeginBalance + m.BeginBalance;
+            sum.Wac = begin > 0 ? (r.Wac * r.BeginBalance + m.Wac * m.BeginBalance) / begin : r.Wac;
+            sum.NetWac = begin > 0 ? (r.NetWac * r.BeginBalance + m.NetWac * m.BeginBalance) / begin : r.NetWac;
+            sum.BeginBalance = begin;
+            sum.Balance = r.Balance + m.Balance;
+            sum.ScheduledPrincipal = r.ScheduledPrincipal + m.ScheduledPrincipal;
+            sum.UnscheduledPrincipal = r.UnscheduledPrincipal + m.UnscheduledPrincipal;
+            sum.Interest = r.Interest + m.Interest;
+            sum.NetInterest = r.NetInterest + m.NetInterest;
+            sum.PrepaymentPenalty = r.PrepaymentPenalty + m.PrepaymentPenalty;
+            collateral[i] = sum;
+        }
     }
 
     /// <summary>The child classes' current balances, as factors on their original balances.</summary>
@@ -487,7 +544,7 @@ public static class UnderlyingWaterfall
     ///     no principal. A period is a month of the child's collateral; the rate is the period's interest
     ///     over its begin balance.
     /// </summary>
-    private static List<PeriodCashflowDto> Mint(string dealName, string groupNum, List<Plan> plans)
+    private static (List<PeriodCashflowDto> Rows, bool Io) Mint(string dealName, string groupNum, List<Plan> plans)
     {
         var holdings = new List<(Plan Plan, HoldingDto Holding, bool Io, Dictionary<(int, int), TrancheCashflowDto> ByMonth)>();
         foreach (var p in plans)
@@ -574,7 +631,7 @@ public static class UnderlyingWaterfall
                 $"Deal {dealName}: group {groupNum}'s underlying classes pay nothing over the child's collateral.");
         for (var i = 0; i < rows.Count; i++)
             rows[i].Period = i + 1;
-        return rows;
+        return (rows, holdings.Any(x => x.Io));
     }
 
     private static PeriodCashflowDto Copy(PeriodCashflowDto r) =>
