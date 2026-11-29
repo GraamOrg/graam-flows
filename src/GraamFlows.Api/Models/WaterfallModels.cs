@@ -537,6 +537,17 @@ public class TrancheDto
     public DateTime? StatedMaturityDate { get; set; }
     public DateTime? LegalMaturityDate { get; set; }
     public string? CouponFormula { get; set; }
+
+    /// <summary>
+    ///     True when a Formula coupon is the class's own stated coupon (e.g. an exchangeable floater's
+    ///     printed first-period rate wrapped around its formula: <c>IF(VAR('X') &gt; 0, 5.3, ...)</c>), so
+    ///     an exchange class splits its components' interest by it. Absent or false, a Formula coupon is
+    ///     read as derived (a WAC of the components) and an exchange class is passed its components'
+    ///     interest whole, as before. Read only on a Formula coupon.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? StatedCoupon { get; set; }
+
     public int SubordinationOrder { get; set; } // 0 = most senior
     public string GroupNum { get; set; } = "0";
     public int InterestPriority { get; set; } = 0;

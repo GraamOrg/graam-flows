@@ -558,6 +558,11 @@ public abstract class BaseStructure : IWaterfall
     ///     own stated coupon. Returns false when it states none, leaving the caller's straight
     ///     pass-through in place (#4572).
     /// </summary>
+    /// <summary>A coupon computed each period and stated for the class: Floating, or a Formula marked as its own.</summary>
+    private static bool Stated(ITranche tranche) =>
+        tranche.CouponTypeEnum == CouponType.Floating ||
+        (tranche.CouponTypeEnum == CouponType.Formula && tranche.StatedCoupon);
+
     private static bool SplitExchangeInterestByStatedCoupon(DynamicClass exchClass,
         IReadOnlyList<(DynamicTranche Tranche, double Proportion)> components, DateTime cashflowDate,
         IRateProvider rateProvider, double receivedInterest)
@@ -566,37 +571,36 @@ public abstract class BaseStructure : IWaterfall
         if (tranches == null || tranches.Count == 0)
             return false;
 
-        // ONLY a coupon the document STATES for this class — Fixed or Floating. A `Formula`
-        // (`eff_wac`) or `TrancheWac` coupon is DERIVED from the deal rather than stated against
-        // the class, so it carries no independent economics and the straight pass-through is
-        // still right. `ExchangeClass_MirrorsSumOfComponents_PrincipalAndInterest` caught the
-        // first version of this fix for exactly that.
+        // ONLY a coupon the document STATES for this class — Fixed, Floating, or a Formula the class
+        // marks as its own stated coupon (`statedCoupon`: a floater's printed first-period rate
+        // wrapped around its formula). An unmarked `Formula` (`eff_wac`) or a `TrancheWac` coupon is
+        // DERIVED from the deal rather than stated against the class, so it carries no independent
+        // economics and the straight pass-through is still right.
+        // `ExchangeClass_MirrorsSumOfComponents_PrincipalAndInterest` caught the first version of
+        // this fix for exactly that.
         foreach (var dynTran in tranches)
-        {
-            var kind = dynTran.Tranche.CouponTypeEnum;
-            if (kind != CouponType.Fixed && kind != CouponType.Floating)
+            if (!Stated(dynTran.Tranche) && dynTran.Tranche.CouponTypeEnum != CouponType.Fixed)
                 return false;
-        }
 
-        // A FLOATING coupon at 0% this period is a rate the formula computed, an inverse floater at
-        // its floor: the class is paid nothing for it. Only a FIXED 0% stays ambiguous (a missing
-        // FixedCoupon is sent as 0), so it keeps the pass-through below, as before. Without this an
+        // A FLOATING coupon (or a stated Formula) at 0% this period is a rate the formula computed, an
+        // inverse floater at its floor: the class is paid nothing for it. Only a FIXED 0% stays
+        // ambiguous (a missing FixedCoupon is sent as 0), so it keeps the pass-through below, as before. Without this an
         // inverse interest-only class at its 0% floor fell back to the pass-through and was paid all
         // of its components' interest, on top of the sibling class that was paid its own share.
         var coupons = new List<double>(tranches.Count);
         var ownWeight = 0.0;
-        var allFloating = true;
+        var allComputed = true;
         var allZero = true;
         foreach (var dynTran in tranches)
         {
             var coupon = dynTran.Coupon(rateProvider, cashflowDate, tranches);
-            var floating = dynTran.Tranche.CouponTypeEnum == CouponType.Floating;
-            allFloating &= floating;
+            var computed = Stated(dynTran.Tranche);
+            allComputed &= computed;
             if (double.IsNaN(coupon) || double.IsInfinity(coupon))
                 return false;
             if (Math.Abs(coupon) < 1e-9)
             {
-                if (!floating)
+                if (!computed)
                     return false;
                 coupon = 0.0;
             }
@@ -609,10 +613,10 @@ public abstract class BaseStructure : IWaterfall
             ownWeight += dynTran.TrancheBalance(dynTran.GetCashflow(cashflowDate)) * coupon;
         }
 
-        // Every tranche of the class floats and every one's RATE is 0% this period: it is owed
+        // Every tranche of the class floats (or states its Formula) and every one's RATE is 0% this period: it is owed
         // nothing. A zero weight from a zero balance (a class in its retirement period) is not this,
         // and keeps the pass-through below as before.
-        if (allFloating && allZero)
+        if (allComputed && allZero)
         {
             foreach (var dynTran in tranches)
             {

@@ -217,6 +217,7 @@ public class WaterfallRunner
                         : factorDate),
                 HolidayCalendar = "Settlement",
                 CouponFormula = trancheDto.CouponFormula,
+                StatedCoupon = trancheDto.StatedCoupon == true,
                 Deal = deal,
                 ReserveConfig = trancheDto.ReserveConfig?.ToConfig(dto.BalanceAtIssuance)
             };
