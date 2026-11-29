@@ -255,8 +255,11 @@ public static class Amortizer
             {
                 nextAssetStepDatesIndex += rateSteps;
                 nextRateStepDate = rawStepDatesList[assetStepDatesIndex] + 1;
+                // A step dated d is paid from the row at d + 1, so only a step dated BEFORE the
+                // projection start is past (the asset's current rate already carries it). A step
+                // dated at the start month is paid from the second row, as any later step is.
                 while (assetStepDatesIndex < nextAssetStepDatesIndex &&
-                       rawStepDatesList[assetStepDatesIndex] <= startTime)
+                       rawStepDatesList[assetStepDatesIndex] < startTime)
                 {
                     assetStepDatesIndex++;
                     if (assetStepDatesIndex < nextAssetStepDatesIndex)
