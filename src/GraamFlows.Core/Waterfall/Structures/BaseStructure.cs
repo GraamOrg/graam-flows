@@ -578,15 +578,50 @@ public abstract class BaseStructure : IWaterfall
                 return false;
         }
 
+        // A FLOATING coupon at 0% this period is a rate the formula computed, an inverse floater at
+        // its floor: the class is paid nothing for it. Only a FIXED 0% stays ambiguous (a missing
+        // FixedCoupon is sent as 0), so it keeps the pass-through below, as before. Without this an
+        // inverse interest-only class at its 0% floor fell back to the pass-through and was paid all
+        // of its components' interest, on top of the sibling class that was paid its own share.
         var coupons = new List<double>(tranches.Count);
         var ownWeight = 0.0;
+        var allFloating = true;
+        var allZero = true;
         foreach (var dynTran in tranches)
         {
             var coupon = dynTran.Coupon(rateProvider, cashflowDate, tranches);
-            if (double.IsNaN(coupon) || double.IsInfinity(coupon) || Math.Abs(coupon) < 1e-9)
+            var floating = dynTran.Tranche.CouponTypeEnum == CouponType.Floating;
+            allFloating &= floating;
+            if (double.IsNaN(coupon) || double.IsInfinity(coupon))
                 return false;
+            if (Math.Abs(coupon) < 1e-9)
+            {
+                if (!floating)
+                    return false;
+                coupon = 0.0;
+            }
+            else
+            {
+                allZero = false;
+            }
+
             coupons.Add(coupon);
             ownWeight += dynTran.TrancheBalance(dynTran.GetCashflow(cashflowDate)) * coupon;
+        }
+
+        // Every tranche of the class floats and every one's RATE is 0% this period: it is owed
+        // nothing. A zero weight from a zero balance (a class in its retirement period) is not this,
+        // and keeps the pass-through below as before.
+        if (allFloating && allZero)
+        {
+            foreach (var dynTran in tranches)
+            {
+                var cf = dynTran.GetCashflow(cashflowDate);
+                cf.Coupon = 0.0;
+                cf.EffectiveCoupon = 0.0;
+            }
+
+            return true;
         }
 
         // The components' own coupon-weighted balance. The ratio of the two is the share of the
