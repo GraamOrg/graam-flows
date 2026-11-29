@@ -1,0 +1,672 @@
+using System.Globalization;
+using System.Text.Json;
+using GraamFlows.Api.Json;
+using GraamFlows.Api.Models;
+using GraamFlows.Domain;
+using GraamFlows.Objects.TypeEnum;
+
+namespace GraamFlows.Api.Transformers;
+
+/// <summary>
+///     A collateral group backed by classes of another deal (<see cref="UnderlyingDealDto" />): an
+///     agency re-REMIC's Security Group whose Trust Assets are Underlying Certificates. The child deal
+///     is run whole, on its own loans' rows in this request's collateral, by the same waterfall; the
+///     group is then paid from the held fraction of the child's class cashflows, which become the
+///     group's collateral rows. A child may hold deals in turn, so a request's deal heads a tree of
+///     them; each deal in the tree is run once, however many groups hold it. A deal that states no
+///     underlying is not touched: the request's collateral goes to the waterfall as it came.
+/// </summary>
+public static class UnderlyingWaterfall
+{
+    /// <summary>
+    ///     The most trusts an underlying chain may run below the top deal: a safety ceiling well above
+    ///     what is measured (the deepest agency re-REMIC chain found so far runs ten trusts below its
+    ///     parent group), not a model limit. A deeper chain is refused by name, before any waterfall runs.
+    /// </summary>
+    public const int MaxDepth = 32;
+
+    private const string MainGroup = "1";
+
+    /// <summary>
+    ///     The rows the waterfall is to distribute; and, for the request's own deal (the top of the tree),
+    ///     every holding in the tree and what each underlying deal paid.
+    /// </summary>
+    public sealed record Resolved(List<PeriodCashflowDto> Collateral, List<UnderlyingCashflowsDto>? Underlying,
+        Dictionary<string, UnderlyingDealCashflowsDto>? Deals);
+
+    /// <summary>True when the deal states an underlying deal in any of its groups.</summary>
+    public static bool States(DealDto deal) => Blocks(deal).Any();
+
+    private static IEnumerable<(string GroupNum, UnderlyingDealDto Underlying)> Blocks(DealDto deal)
+    {
+        var uw = deal.UnifiedWaterfall;
+        if (uw == null)
+            yield break;
+        foreach (var u in uw.Underlying ?? new List<UnderlyingDealDto>())
+            yield return (MainGroup, u);
+        foreach (var g in uw.Groups ?? new List<GroupWaterfallDto>())
+        foreach (var u in g.Underlying ?? new List<UnderlyingDealDto>())
+            yield return (g.GroupNum, u);
+    }
+
+    /// <summary>
+    ///     One request's tree of underlying deals: the path from the top deal down to the deal being
+    ///     resolved, and what the whole tree shares. The tree is checked whole at the top, before any
+    ///     waterfall runs (<see cref="Check" />). Each underlying deal is then run once, however many
+    ///     groups hold it and at whatever depth, and every holder reads that one run.
+    /// </summary>
+    public sealed class Tree
+    {
+        private Tree(IReadOnlyList<string> chain, Shared shared)
+        {
+            Chain = chain;
+            All = shared;
+        }
+
+        /// <summary>The deal names from the top of the tree down to this deal, inclusive.</summary>
+        public IReadOnlyList<string> Chain { get; }
+
+        internal Shared All { get; }
+
+        /// <summary>The tree below a request's deal, checked whole.</summary>
+        public static Tree Top(WaterfallRequest request)
+        {
+            var library = Library(request.UnderlyingDeals);
+            return new Tree(new List<string> { request.Deal.DealName }, new Shared(library, Check(request.Deal, library)));
+        }
+
+        internal Tree Down(string name) => new(Chain.Append(name).ToList(), All);
+    }
+
+    /// <summary>What every level of one tree shares.</summary>
+    internal sealed class Shared
+    {
+        public Shared(Dictionary<string, Entry> library, Dictionary<string, Statement> stated)
+        {
+            Library = library;
+            Stated = stated;
+        }
+
+        /// <summary>The deals the request states once, by name (<see cref="WaterfallRequest.UnderlyingDeals" />).</summary>
+        public Dictionary<string, Entry> Library { get; }
+
+        /// <summary>Each underlying deal in the tree, by name: its statement and the row groups its own tree claims.</summary>
+        public Dictionary<string, Statement> Stated { get; }
+
+        /// <summary>Each underlying deal's one run, by name.</summary>
+        public Dictionary<string, ChildRun> Runs { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Every holding in the tree, with the depth of its holder.</summary>
+        public List<(int Depth, UnderlyingCashflowsDto Holding)> Holdings { get; } = new();
+    }
+
+    /// <summary>A deal the request states once: as stated, and its statement's key (read once).</summary>
+    internal sealed record Entry(UnderlyingDealDto Stated, string Key);
+
+    /// <summary>
+    ///     An underlying deal as the tree states it: its statement (<see cref="Key" />), every row group
+    ///     its loans and the loans of each trust below it carry, and how many trusts deep it runs (1 for a
+    ///     deal on loans alone).
+    /// </summary>
+    internal sealed record Statement(string Key, HashSet<string> Rows, int Height);
+
+    private static Dictionary<string, Entry> Library(List<UnderlyingDealDto>? deals)
+    {
+        var library = new Dictionary<string, Entry>(StringComparer.Ordinal);
+        foreach (var e in deals ?? new List<UnderlyingDealDto>())
+        {
+            if (e.Deal == null || string.IsNullOrWhiteSpace(e.Deal.DealName) || e.Deal.Tranches.Count == 0)
+                throw new InvalidOperationException(
+                    "An entry of underlyingDeals states no deal, or a deal with no name or no classes. Each entry is a " +
+                    "whole deal, with its collateral group(s) and current balances.");
+            var name = e.Deal.DealName;
+            if (e.DealName != null || e.Holdings is { Count: > 0 })
+                throw new InvalidOperationException(
+                    $"underlyingDeals' entry {name} states a holding (dealName or holdings). An entry states the deal; a " +
+                    "group holds it with { dealName, holdings } in its underlying.");
+            if (!library.TryAdd(name, new Entry(e, Key(e))))
+                throw new InvalidOperationException($"underlyingDeals states {name} twice. State each deal once.");
+        }
+
+        return library;
+    }
+
+    /// <summary>
+    ///     A holding as it is run: an inline one as stated; one by name with the deal, collateral group(s)
+    ///     and current balances its <see cref="WaterfallRequest.UnderlyingDeals" /> entry states.
+    /// </summary>
+    private static (UnderlyingDealDto Underlying, string? Key) Of(UnderlyingDealDto u, Dictionary<string, Entry> library,
+        string holder, string groupNum)
+    {
+        if (u.Deal != null)
+        {
+            if (u.DealName != null)
+                throw new InvalidOperationException(
+                    $"Deal {holder}: group {groupNum}'s underlying states both a deal and a dealName. State the deal " +
+                    "inline, or hold one of underlyingDeals by its dealName.");
+            return (u, null);
+        }
+
+        if (string.IsNullOrWhiteSpace(u.DealName))
+            throw new InvalidOperationException(
+                $"Deal {holder}: group {groupNum} states an underlying deal with no name or no classes.");
+        if (!library.TryGetValue(u.DealName, out var e))
+            throw new InvalidOperationException(
+                $"Deal {holder}: group {groupNum} holds {u.DealName} by name, which underlyingDeals does not state.");
+        if (u.CollateralGroup != null || u.CollateralGroups != null || u.CurrentBalances != null)
+            throw new InvalidOperationException(
+                $"Deal {holder}: group {groupNum} holds {u.DealName} by name and also states its collateral group(s) or " +
+                "current balances. State those once, in its underlyingDeals entry.");
+        return (new UnderlyingDealDto
+        {
+            Deal = e.Stated.Deal, CollateralGroup = e.Stated.CollateralGroup, CollateralGroups = e.Stated.CollateralGroups,
+            CurrentBalances = e.Stated.CurrentBalances, Holdings = u.Holdings
+        }, e.Key);
+    }
+
+    /// <summary>
+    ///     Check the whole tree below <paramref name="top" />: no deal holds itself through any path; no
+    ///     chain runs more than <see cref="MaxDepth" /> trusts below the top; a deal held in two places is
+    ///     stated identically in both; each row group is one deal's loans; and no deal's own group numbers
+    ///     are carried by rows of a trust below it. Each deal's subtree is walked once, however often it is
+    ///     held, so the check is linear in the holdings between distinct deals.
+    /// </summary>
+    private static Dictionary<string, Statement> Check(DealDto top, Dictionary<string, Entry> library)
+    {
+        var stated = new Dictionary<string, Statement>(StringComparer.Ordinal);
+        var owner = new Dictionary<string, string>(StringComparer.Ordinal); // row group -> the deal whose loans carry it
+        var path = new List<string> { top.DealName };
+        Walk(top);
+        var unheld = library.Keys.Where(n => !stated.ContainsKey(n)).OrderBy(n => n, StringComparer.Ordinal).ToList();
+        if (unheld.Count > 0)
+            throw new InvalidOperationException(
+                $"Deal {top.DealName}: underlyingDeals states {string.Join(", ", unheld)}, which no group in its tree holds.");
+        return stated;
+
+        void TooDeep(string name, int depth) => throw new InvalidOperationException(
+            $"Deal {top.DealName}: its underlying chain {string.Join(" -> ", path)} -> {name} runs at least {depth} " +
+            $"trusts deep, more than the {MaxDepth} the engine runs.");
+
+        // The row groups claimed below this deal, and how many trusts deep its tree runs.
+        (HashSet<string> Rows, int Height) Walk(DealDto deal)
+        {
+            var rows = new HashSet<string>(StringComparer.Ordinal);
+            var height = 0;
+            foreach (var (groupNum, block) in Blocks(deal))
+            {
+                var (u, entryKey) = Of(block, library, deal.DealName, groupNum);
+                if (u.Deal == null || string.IsNullOrWhiteSpace(u.Deal.DealName) || u.Deal.Tranches.Count == 0)
+                    throw new InvalidOperationException(
+                        $"Deal {deal.DealName}: group {groupNum} states an underlying deal with no name or no classes.");
+                var name = u.Deal.DealName;
+                var where = $"Deal {deal.DealName}: group {groupNum}'s underlying {name}";
+                if (path.Contains(name, StringComparer.Ordinal))
+                    throw new InvalidOperationException(
+                        $"Deal {deal.DealName}: group {groupNum}'s underlying chain returns to {name} " +
+                        $"({string.Join(" -> ", path)} -> {name}). A deal cannot hold itself.");
+
+                var map = RowGroups(u, where);
+                foreach (var row in map.Values)
+                {
+                    if (string.IsNullOrEmpty(row))
+                        throw new InvalidOperationException($"{where} states an empty collateral group.");
+                    if (owner.TryGetValue(row, out var was) && was != name)
+                        throw new InvalidOperationException(
+                            $"{where}: the collateral rows of group {row} are claimed by two different underlying deals " +
+                            $"({was} and {name}). Tag each trust's loans apart.");
+                    owner[row] = name;
+                }
+
+                var key = entryKey ?? Key(u);
+                if (stated.TryGetValue(name, out var s))
+                {
+                    if (s.Key != key)
+                        throw new InvalidOperationException(
+                            $"{where} is held in two places and stated differently in each. A child is one deal: state " +
+                            "it identically wherever it is held, or once in underlyingDeals.");
+                }
+                else
+                {
+                    path.Add(name);
+                    if (path.Count - 1 > MaxDepth)
+                    {
+                        path.RemoveAt(path.Count - 1);
+                        TooDeep(name, path.Count);
+                    }
+
+                    var below = Walk(u.Deal);
+                    path.RemoveAt(path.Count - 1);
+                    below.Rows.UnionWith(map.Values);
+                    s = new Statement(key, below.Rows, below.Height + 1);
+                    stated[name] = s;
+                }
+
+                // A deal held at two depths runs deepest on the deeper path: checked on every path to it.
+                if (path.Count - 1 + s.Height > MaxDepth)
+                    TooDeep(name, path.Count - 1 + s.Height);
+                rows.UnionWith(s.Rows);
+                height = Math.Max(height, s.Height);
+            }
+
+            var groups = OwnGroups(deal);
+            var mine = rows.Where(groups.Contains).OrderBy(r => r, StringComparer.Ordinal).FirstOrDefault();
+            if (mine != null)
+                throw new InvalidOperationException(
+                    $"Deal {deal.DealName}: rows of a trust below it carry group {mine}, which is one of " +
+                    $"{deal.DealName}'s own groups. Tag each trust's loans apart (e.g. \"2:CHILD\").");
+            return (rows, height);
+        }
+    }
+
+    /// <summary>The deal's own group numbers.</summary>
+    private static HashSet<string> OwnGroups(DealDto deal)
+    {
+        var groups = new HashSet<string>(StringComparer.Ordinal) { MainGroup };
+        foreach (var g in deal.UnifiedWaterfall?.Groups ?? new List<GroupWaterfallDto>())
+            groups.Add(g.GroupNum);
+        return groups;
+    }
+
+    /// <summary>The child's group number -> the group its rows carry in the parent's collateral.</summary>
+    private static Dictionary<string, string> RowGroups(UnderlyingDealDto u, string where)
+    {
+        if (u.CollateralGroup != null && u.CollateralGroups != null)
+            throw new InvalidOperationException(
+                $"{where} states both collateralGroup and collateralGroups. State collateralGroup for a child " +
+                "of one group, or collateralGroups (each of the child's groups -> the group its rows carry).");
+        if (u.CollateralGroup != null)
+            return new Dictionary<string, string>(StringComparer.Ordinal) { [MainGroup] = u.CollateralGroup };
+        return u.CollateralGroups != null
+            ? new Dictionary<string, string>(u.CollateralGroups, StringComparer.Ordinal)
+            : new Dictionary<string, string>(StringComparer.Ordinal);
+    }
+
+    /// <summary>The child's groups paid from loans of their own: every group that holds no underlying deal.</summary>
+    private static HashSet<string> LoanGroupsOf(DealDto deal)
+    {
+        var uw = deal.UnifiedWaterfall;
+        var groups = new HashSet<string>(StringComparer.Ordinal);
+        if (uw?.Underlying is not { Count: > 0 })
+            groups.Add(MainGroup);
+        foreach (var g in uw?.Groups ?? new List<GroupWaterfallDto>())
+            if (g.Underlying is not { Count: > 0 })
+                groups.Add(g.GroupNum);
+        return groups;
+    }
+
+    private static string Names(IEnumerable<string> groups) =>
+        groups.Any() ? string.Join(", ", groups.OrderBy(g => g, StringComparer.Ordinal)) : "none";
+
+    private static string Key(UnderlyingDealDto u) =>
+        JsonSerializer.Serialize(new { u.Deal, u.CollateralGroup, u.CollateralGroups, u.CurrentBalances }, ApiJson.Options);
+
+    /// <summary>
+    ///     Run each underlying deal the request's deal states and return the collateral its waterfall is to
+    ///     distribute: the request's rows less the loans of every trust below it, plus each underlying
+    ///     group's rows, minted from the held fraction of its child's class cashflows. A child the tree has
+    ///     already run (held by another group, or by another deal at any depth) is not run again.
+    /// </summary>
+    /// <param name="request">the parent's request.</param>
+    /// <param name="tree">the tree this deal is in (<see cref="Tree.Top" /> for a request's own deal).</param>
+    /// <param name="runChild">runs a child's request one level down (the same waterfall, recursively).</param>
+    public static Resolved Resolve(WaterfallRequest request, Tree tree, Func<WaterfallRequest, Tree, WaterfallResponse> runChild)
+    {
+        var deal = request.Deal;
+        var all = tree.All;
+
+        // Validate this deal's holdings; the tree's shape was checked whole at the top.
+        var plans = new List<Plan>();
+        var level = new List<ChildRun>(); // this deal's children, each once
+        foreach (var (groupNum, block) in Blocks(deal))
+        {
+            var u = Of(block, all.Library, deal.DealName, groupNum).Underlying;
+            var child = u.Deal!;
+            var name = child.DealName;
+            var where = $"Deal {deal.DealName}: group {groupNum}'s underlying {name}";
+            var map = RowGroups(u, where);
+            var loanGroups = LoanGroupsOf(child);
+            var childGroups = OwnGroups(child);
+            if (!loanGroups.IsSubsetOf(map.Keys) || !map.Keys.All(childGroups.Contains))
+                throw new InvalidOperationException(
+                    $"{where} is modelled whole: the collateral rows of each of its groups paid from loans must be " +
+                    $"stated (groups {Names(loanGroups)}, and any group holding underlying certificates that also has " +
+                    $"loans of its own, of groups {Names(childGroups)}), and are stated for groups {Names(map.Keys)}. " +
+                    "State collateralGroup for a child of one group, or collateralGroups (each of the child's groups " +
+                    "-> the group its rows carry).");
+
+            if (u.Holdings == null || u.Holdings.Count == 0)
+                throw new InvalidOperationException($"{where} states no holdings: say which class, and what fraction of it, the group holds.");
+            var trancheByName = child.Tranches.ToDictionary(t => t.TrancheName, StringComparer.Ordinal);
+            var held = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var h in u.Holdings)
+            {
+                if (!trancheByName.ContainsKey(h.Class))
+                    throw new InvalidOperationException($"{where}: the group holds class '{h.Class}', which {name} does not state.");
+                if (!held.Add(h.Class))
+                    throw new InvalidOperationException($"{where}: class {h.Class} is held twice; state its fraction once.");
+                if (double.IsNaN(h.Fraction) || double.IsInfinity(h.Fraction) || h.Fraction <= 0 || h.Fraction > 1)
+                    throw new InvalidOperationException(
+                        $"{where}: the fraction of class {h.Class} held is {h.Fraction.ToString(CultureInfo.InvariantCulture)}. " +
+                        "State it as a fraction of the class's balance, above 0 and at most 1 (0.6347 for 63.47%).");
+            }
+
+            // One run per child in the whole tree: the tree's check made every statement of it identical.
+            if (!all.Runs.TryGetValue(name, out var run))
+            {
+                run = new ChildRun(name, child, map, all.Stated[name].Rows, Factors(u, trancheByName, where));
+                all.Runs[name] = run;
+            }
+
+            if (!level.Contains(run))
+                level.Add(run);
+            plans.Add(new Plan(groupNum, u, run));
+        }
+
+        // Run each child not yet run, on its own rows (its groups renumbered as the child states them)
+        // plus the rows of every trust below it, which it hands further down.
+        foreach (var run in level.Where(r => r.Response == null))
+        {
+            foreach (var g in run.RowGroups)
+                if (!request.CollateralCashflows.Any(r => r.GroupNum == g.Value))
+                    throw new InvalidOperationException(
+                        $"Deal {deal.DealName}: underlying {run.Name}'s group {g.Key} has no collateral rows " +
+                        $"(none carry group {g.Value}).");
+
+            var toChild = run.RowGroups.ToDictionary(kv => kv.Value, kv => kv.Key, StringComparer.Ordinal);
+            var rows = new List<PeriodCashflowDto>();
+            foreach (var r in request.CollateralCashflows)
+            {
+                if (toChild.TryGetValue(r.GroupNum, out var childGroup))
+                {
+                    var copy = Copy(r);
+                    copy.GroupNum = childGroup;
+                    rows.Add(copy);
+                }
+                else if (run.Rows.Contains(r.GroupNum))
+                    rows.Add(r);
+            }
+
+            var childRequest = new WaterfallRequest
+            {
+                CollateralCashflows = rows,
+                Deal = run.Deal,
+                ProjectionDate = request.ProjectionDate,
+                SettleDate = request.SettleDate,
+                MarketRates = request.MarketRates,
+                Factors = run.Factors,
+                // The rows the child's waterfall distributed: their dates are the months its classes pay.
+                IncludeCollateralCashflows = true
+            };
+            WaterfallResponse response;
+            try
+            {
+                response = runChild(childRequest, tree.Down(run.Name));
+            }
+            catch (Exception ex)
+            {
+                var inner = Controllers.WaterfallController.Unwrap(ex);
+                throw new InvalidOperationException($"Deal {deal.DealName}'s underlying {run.Name}: {inner.Message}", inner);
+            }
+
+            run.Months = (response.CollateralCashflows ?? new List<PeriodCashflowDto>())
+                .Select(r => r.CashflowDate).Distinct().OrderBy(d => d).ToList();
+            var dup = run.Months.GroupBy(d => (d.Year, d.Month)).FirstOrDefault(g => g.Count() > 1);
+            if (dup != null)
+                throw new InvalidOperationException(
+                    $"Deal {deal.DealName}'s underlying {run.Name} distributes collateral on more than one date in " +
+                    $"{dup.Key.Year}-{dup.Key.Month:00}. A child's class cashflows are passed up month by month.");
+            run.Response = response;
+        }
+
+        // Mint each underlying group's rows. A group with loans of its own as well (a mixed group: pools
+        // and Underlying Certificates in one Trust Asset Group) is paid from both: each month the held
+        // classes' cash is added to its own row's.
+        var claimed = new HashSet<string>(level.SelectMany(r => r.Rows), StringComparer.Ordinal);
+        var collateral = request.CollateralCashflows.Where(r => !claimed.Contains(r.GroupNum)).ToList();
+        foreach (var group in plans.GroupBy(p => p.GroupNum))
+        {
+            var (minted, io) = Mint(deal.DealName, group.Key, group.ToList());
+            AddToGroup(collateral, deal.DealName, group.Key, minted, io);
+            foreach (var p in group)
+                all.Holdings.Add((tree.Chain.Count, new UnderlyingCashflowsDto
+                {
+                    Holder = deal.DealName,
+                    GroupNum = p.GroupNum,
+                    DealName = p.Run.Name,
+                    CollateralGroups = new Dictionary<string, string>(p.Run.RowGroups, StringComparer.Ordinal),
+                    Holdings = p.Underlying.Holdings.Select(h => new HoldingDto { Class = h.Class, Fraction = h.Fraction }).ToList(),
+                    GroupCollateral = minted
+                }));
+        }
+
+        if (tree.Chain.Count > 1)
+            return new Resolved(collateral, null, null);
+
+        // The top: every holding in the tree, top down, and each deal's one run, in the order first held.
+        var holdings = all.Holdings.OrderBy(h => h.Depth).Select(h => h.Holding).ToList();
+        var deals = new Dictionary<string, UnderlyingDealCashflowsDto>(StringComparer.Ordinal);
+        foreach (var h in holdings)
+            if (!deals.ContainsKey(h.DealName))
+            {
+                var response = all.Runs[h.DealName].Response!;
+                deals[h.DealName] = new UnderlyingDealCashflowsDto { TrancheCashflows = response.TrancheCashflows, Summary = response.Summary };
+            }
+
+        return new Resolved(collateral, holdings, deals);
+    }
+
+    /// <summary>
+    ///     Put a group's minted rows into the collateral. A group with no rows of its own takes them as they
+    ///     are. A mixed group's own row for a month becomes the sum of it and that month's minted row:
+    ///     balances, principal, interest, net interest and prepayment penalties added, the rates weighted
+    ///     by begin balance; its other fields (defaults, losses, fees, delinquency) are its loans' alone.
+    ///     A month only one side pays keeps that side's row.
+    /// </summary>
+    private static void AddToGroup(List<PeriodCashflowDto> collateral, string dealName, string groupNum,
+        List<PeriodCashflowDto> minted, bool io)
+    {
+        var own = new Dictionary<(int, int), int>();
+        for (var i = 0; i < collateral.Count; i++)
+            if (collateral[i].GroupNum == groupNum)
+            {
+                var r = collateral[i];
+                if (!own.TryAdd((r.CashflowDate.Year, r.CashflowDate.Month), i))
+                    throw new InvalidOperationException(
+                        $"Deal {dealName}: group {groupNum} has two collateral rows of its own in {r.CashflowDate:yyyy-MM}; " +
+                        "a group holding underlying certificates is paid month by month.");
+            }
+
+        if (own.Count == 0)
+        {
+            collateral.AddRange(minted);
+            return;
+        }
+
+        if (io)
+            throw new InvalidOperationException(
+                $"Deal {dealName}: group {groupNum} has loans of its own and holds interest-only classes of its underlying " +
+                "deals. Its collateral balance would add a notional to its loans' balance; this is not modelled yet.");
+
+        foreach (var m in minted)
+        {
+            if (!own.TryGetValue((m.CashflowDate.Year, m.CashflowDate.Month), out var i))
+            {
+                collateral.Add(m);
+                continue;
+            }
+
+            var r = collateral[i];
+            if (r.CashflowDate != m.CashflowDate)
+                throw new InvalidOperationException(
+                    $"Deal {dealName}: group {groupNum}'s own loans pay on {r.CashflowDate:yyyy-MM-dd} and its underlying " +
+                    $"certificates on {m.CashflowDate:yyyy-MM-dd}: a group paid on two days of a month is not modelled yet.");
+            var sum = Copy(r);
+            var begin = r.BeginBalance + m.BeginBalance;
+            sum.Wac = begin > 0 ? (r.Wac * r.BeginBalance + m.Wac * m.BeginBalance) / begin : r.Wac;
+            sum.NetWac = begin > 0 ? (r.NetWac * r.BeginBalance + m.NetWac * m.BeginBalance) / begin : r.NetWac;
+            sum.BeginBalance = begin;
+            sum.Balance = r.Balance + m.Balance;
+            sum.ScheduledPrincipal = r.ScheduledPrincipal + m.ScheduledPrincipal;
+            sum.UnscheduledPrincipal = r.UnscheduledPrincipal + m.UnscheduledPrincipal;
+            sum.Interest = r.Interest + m.Interest;
+            sum.NetInterest = r.NetInterest + m.NetInterest;
+            sum.PrepaymentPenalty = r.PrepaymentPenalty + m.PrepaymentPenalty;
+            collateral[i] = sum;
+        }
+    }
+
+    /// <summary>The child classes' current balances, as factors on their original balances.</summary>
+    private static Dictionary<string, FactorEntry>? Factors(UnderlyingDealDto u, Dictionary<string, TrancheDto> trancheByName,
+        string where)
+    {
+        if (u.CurrentBalances is not { Count: > 0 })
+            return null;
+        var factors = new Dictionary<string, FactorEntry>(StringComparer.Ordinal);
+        foreach (var (cls, bal) in u.CurrentBalances)
+        {
+            if (!trancheByName.TryGetValue(cls, out var t))
+                throw new InvalidOperationException($"{where}: a current balance is stated for class '{cls}', which {u.Deal!.DealName} does not state.");
+            if (double.IsNaN(bal) || double.IsInfinity(bal) || bal < 0)
+                throw new InvalidOperationException($"{where}: class {cls}'s current balance is {bal.ToString(CultureInfo.InvariantCulture)}.");
+            if (t.OriginalBalance <= 0)
+                throw new InvalidOperationException($"{where}: class {cls} has no original balance to state a current balance against.");
+            factors[cls] = new FactorEntry { Factor = bal / t.OriginalBalance };
+        }
+
+        return factors;
+    }
+
+    /// <summary>
+    ///     One group's collateral rows from the classes it holds: each period, the held fraction of each
+    ///     class's scheduled and unscheduled principal, interest (as interest and net interest), begin
+    ///     and end balance, and prepayment penalties, summed over the group's holdings. An interest-only
+    ///     class is held for its interest on a notional: its rows carry the notional as the balance and
+    ///     no principal. A period is a month of the child's collateral; the rate is the period's interest
+    ///     over its begin balance.
+    /// </summary>
+    private static (List<PeriodCashflowDto> Rows, bool Io) Mint(string dealName, string groupNum, List<Plan> plans)
+    {
+        var holdings = new List<(Plan Plan, HoldingDto Holding, bool Io, Dictionary<(int, int), TrancheCashflowDto> ByMonth)>();
+        foreach (var p in plans)
+        foreach (var h in p.Underlying.Holdings)
+        {
+            var where = $"Deal {dealName}: group {groupNum}'s underlying {p.Run.Name} class {h.Class}";
+            if (!p.Run.Response!.TrancheCashflows.TryGetValue(h.Class, out var cfs))
+                throw new InvalidOperationException($"{where}: the child's waterfall returned no cashflows for it.");
+            var byMonth = new Dictionary<(int, int), TrancheCashflowDto>();
+            foreach (var c in cfs)
+                if (!byMonth.TryAdd((c.CashflowDate.Year, c.CashflowDate.Month), c))
+                    throw new InvalidOperationException(
+                        $"{where} pays more than once in {c.CashflowDate:yyyy-MM}. A child's class cashflows are passed up month by month.");
+            var months = p.Run.Months.Select(d => (d.Year, d.Month)).ToHashSet();
+            var stray = byMonth.Keys.FirstOrDefault(k => !months.Contains(k));
+            if (byMonth.Keys.Any(k => !months.Contains(k)))
+                throw new InvalidOperationException(
+                    $"{where} pays in {stray.Item1}-{stray.Item2:00}, a month with no collateral row of the child's: " +
+                    "the child pays on a schedule apart from its collateral's, which is not modelled yet.");
+            if (byMonth.Count > 0)
+            {
+                var last = byMonth.Keys.Max();
+                var gap = p.Run.Months.Select(d => (d.Year, d.Month)).FirstOrDefault(k => k.CompareTo(last) < 0 && !byMonth.ContainsKey(k));
+                if (gap != default)
+                    throw new InvalidOperationException(
+                        $"{where} has no cashflow in {gap.Item1}-{gap.Item2:00}, a month its collateral pays: its payments " +
+                        "do not line up with the child's collateral month by month.");
+            }
+
+            var wd = cfs.FirstOrDefault(c => Math.Abs(c.Writedown) > 1e-9);
+            if (wd != null)
+                throw new InvalidOperationException(
+                    $"{where} is written down in {wd.CashflowDate:yyyy-MM}. A written-down underlying class is not passed up to a group yet.");
+
+            var tranche = p.Underlying.Deal!.Tranches.First(t => t.TrancheName == h.Class);
+            var io = new Tranche { CashflowType = tranche.CashflowType }.CashflowTypeEnum == CashflowType.InterestOnly;
+            holdings.Add((p, h, io, byMonth));
+        }
+
+        if (holdings.Any(x => x.Io) && holdings.Any(x => !x.Io))
+            throw new InvalidOperationException(
+                $"Deal {dealName}: group {groupNum} holds both interest-only and principal classes of its underlying deals. " +
+                "A group's collateral balance is either the principal classes' balance or the interest-only classes' notional; " +
+                "holding both is not modelled yet.");
+
+        var dates = plans.SelectMany(p => p.Run.Months).Distinct().OrderBy(d => d).ToList();
+        if (dates.GroupBy(d => (d.Year, d.Month)).Any(g => g.Count() > 1))
+            throw new InvalidOperationException(
+                $"Deal {dealName}: group {groupNum}'s underlying deals pay on different days of a month, which is not modelled yet.");
+
+        var rows = new List<PeriodCashflowDto>();
+        foreach (var date in dates)
+        {
+            var month = (date.Year, date.Month);
+            var row = new PeriodCashflowDto { CashflowDate = date, GroupNum = groupNum };
+            foreach (var (_, h, io, byMonth) in holdings)
+            {
+                if (!byMonth.TryGetValue(month, out var c))
+                    continue;
+                var f = h.Fraction;
+                row.BeginBalance += f * c.BeginBalance;
+                row.Balance += f * c.Balance;
+                row.Interest += f * c.Interest;
+                row.PrepaymentPenalty += f * c.PrepaymentPenalty;
+                if (!io)
+                {
+                    row.ScheduledPrincipal += f * c.ScheduledPrincipal;
+                    row.UnscheduledPrincipal += f * c.UnscheduledPrincipal;
+                }
+            }
+
+            row.NetInterest = row.Interest;
+            row.Wac = row.NetWac = row.BeginBalance > 0 ? row.Interest * 1200.0 / row.BeginBalance : 0;
+            rows.Add(row);
+        }
+
+        // A held class retired before its collateral's last month leaves empty periods behind.
+        while (rows.Count > 0 && rows[^1] is var last && last.BeginBalance <= 0 && last.Balance <= 0 &&
+               last.Interest == 0 && last.ScheduledPrincipal == 0 && last.UnscheduledPrincipal == 0 &&
+               last.PrepaymentPenalty == 0)
+            rows.RemoveAt(rows.Count - 1);
+        if (rows.Count == 0)
+            throw new InvalidOperationException(
+                $"Deal {dealName}: group {groupNum}'s underlying classes pay nothing over the child's collateral.");
+        for (var i = 0; i < rows.Count; i++)
+            rows[i].Period = i + 1;
+        return (rows, holdings.Any(x => x.Io));
+    }
+
+    private static PeriodCashflowDto Copy(PeriodCashflowDto r) =>
+        JsonSerializer.Deserialize<PeriodCashflowDto>(JsonSerializer.Serialize(r, ApiJson.Options), ApiJson.Options)!;
+
+
+    private sealed record Plan(string GroupNum, UnderlyingDealDto Underlying, ChildRun Run);
+
+    internal sealed class ChildRun
+    {
+        public ChildRun(string name, DealDto deal, Dictionary<string, string> rowGroups, HashSet<string> rows,
+            Dictionary<string, FactorEntry>? factors)
+        {
+            Name = name;
+            Deal = deal;
+            RowGroups = rowGroups;
+            Rows = rows;
+            Factors = factors;
+        }
+
+        public string Name { get; }
+        public DealDto Deal { get; }
+
+        /// <summary>The child's group number -> the group its rows carry in the parent's collateral.</summary>
+        public Dictionary<string, string> RowGroups { get; }
+
+        /// <summary>Every row group the child's loans and the loans of each trust below it carry.</summary>
+        public HashSet<string> Rows { get; }
+
+        public Dictionary<string, FactorEntry>? Factors { get; }
+
+        /// <summary>The child's run, once it has run: shared by every group in the tree that holds it.</summary>
+        public WaterfallResponse? Response { get; set; }
+
+        /// <summary>The dates of the child's own collateral rows: one a month.</summary>
+        public List<DateTime> Months { get; set; } = new();
+    }
+}

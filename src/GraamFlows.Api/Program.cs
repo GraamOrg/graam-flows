@@ -15,7 +15,9 @@ builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = null);
 builder.Services.AddRequestDecompression();
 
 // Add services to the container
-builder.Services.AddControllers()
+// A deal whose groups hold other deals nests each trust inside its holder: model validation walks
+// the bound request as deep as the JSON reader reads it (MVC's own default stops at 32 levels).
+builder.Services.AddControllers(options => options.MaxValidationDepth = ApiJson.MaxDepth)
     .AddJsonOptions(options => ApiJson.Configure(options.JsonSerializerOptions));
 
 builder.Services.AddEndpointsApiExplorer();

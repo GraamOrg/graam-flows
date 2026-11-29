@@ -56,6 +56,16 @@ public class WaterfallRequest
     public DateTime? SettleDate { get; set; }
 
     /// <summary>
+    ///     Underlying deals stated once and held by name (<see cref="UnderlyingDealDto.DealName" />) from any
+    ///     group at any depth of the deal's tree: each entry is a deal with its collateral group(s) and current
+    ///     balances, and no holdings. A deal held through several paths (a diamond) is then stated, read and
+    ///     checked once, where stated inline it is repeated under every holder. Absent, every underlying deal
+    ///     is stated inline.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<UnderlyingDealDto>? UnderlyingDeals { get; set; }
+
+    /// <summary>
     ///     Ask for <see cref="WaterfallResponse.CashLedger" />: for every step, what it took off the
     ///     waterfall's running totals against the cash the classes were paid, and what was left at
     ///     the end of a period with no class to take it. The cashflows are the same with it on or
@@ -753,6 +763,13 @@ public class UnifiedWaterfallDto
     public List<GroupWaterfallDto>? Groups { get; set; }
 
     /// <summary>
+    ///     Group "1"'s underlying certificates, when its Trust Assets are classes of other deals (see
+    ///     <see cref="GroupWaterfallDto.Underlying" />). Absent, group 1 is paid from its own collateral rows.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<UnderlyingDealDto>? Underlying { get; set; }
+
+    /// <summary>
     /// Explicit execution order for ComposableStructure.
     /// If not provided, the engine runs its default order; it does not read one from Steps,
     /// except that RESERVE_DEPOSIT is in it only when Steps declares one.
@@ -998,6 +1015,116 @@ public class GroupWaterfallDto
     ///     group 1's INTEREST step also pays. A period with no group-1 row keeps the group's interest.
     /// </summary>
     public string? Interest { get; set; }
+
+    /// <summary>
+    ///     The group's Trust Assets are classes of other deals (an agency re-REMIC's Underlying
+    ///     Certificates): each child deal is run whole, by this same waterfall, on its own loans' rows in
+    ///     the request's collateral, and the group is paid from the held fraction of each held class's
+    ///     cashflows, which become the group's collateral rows. A group may have loans of its own as well
+    ///     (pools and Underlying Certificates in one Trust Asset Group): each month its own row and the held
+    ///     classes' cash are summed. Absent, the group is paid from its own rows, as before.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<UnderlyingDealDto>? Underlying { get; set; }
+}
+
+/// <summary>
+///     A deal whose classes a collateral group holds (<see cref="GroupWaterfallDto.Underlying" />). The
+///     child is a whole deal: its own tranches, unified waterfall (whose groups may hold underlying deals
+///     in turn, to <see cref="Transformers.UnderlyingWaterfall.MaxDepth" /> trusts down) and exchange
+///     shares. Its loans are rows of the request's collateral, projected in the same collateral call
+///     and on the same assumptions as the parent's, tagged with a group number of their own. The child is
+///     stated here inline (<see cref="Deal" />), or once in <see cref="WaterfallRequest.UnderlyingDeals" />
+///     and held here by name (<see cref="DealName" /> and <see cref="Holdings" /> alone).
+/// </summary>
+public class UnderlyingDealDto
+{
+    /// <summary>The child deal, whole. Its name identifies it in the tree (a deal that holds itself through any path is refused).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DealDto? Deal { get; set; }
+
+    /// <summary>
+    ///     The child held by name: a deal stated once in <see cref="WaterfallRequest.UnderlyingDeals" />, with
+    ///     its collateral group(s) and current balances there. A holding by name states only this and
+    ///     <see cref="Holdings" />.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DealName { get; set; }
+
+    /// <summary>
+    ///     For a child of one group: the group number its loans' rows carry in the request's collateral
+    ///     (e.g. "2:CHILD"). Never one of the parent's own groups.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CollateralGroup { get; set; }
+
+    /// <summary>
+    ///     For a child of several groups: each of the child's group numbers ("1", "2", ...) -> the group
+    ///     number its rows carry in the request's collateral. Every group of the child's with loans of its
+    ///     own is stated: each group that holds no underlying deal, and each that holds one and has loans too.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? CollateralGroups { get; set; }
+
+    /// <summary>
+    ///     Each child class's balance at the projection date, in dollars (the trustee's current class
+    ///     factor x its original balance). A class not named keeps its tranche's own factor.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, double>? CurrentBalances { get; set; }
+
+    /// <summary>The child classes the group holds, each with the fraction of it held.</summary>
+    public List<HoldingDto> Holdings { get; set; } = new();
+}
+
+/// <summary>A class of a child deal a group holds, and the fraction of it.</summary>
+public class HoldingDto
+{
+    /// <summary>The child's class (a tranche or an exchange class) the group holds.</summary>
+    public string Class { get; set; } = "";
+
+    /// <summary>
+    ///     The fraction of the class's balance held: above 0, at most 1 (0.634697375525 for
+    ///     63.4697375525%). An interest-only class is held for that fraction of its interest, on that
+    ///     fraction of its notional.
+    /// </summary>
+    public double Fraction { get; set; }
+}
+
+/// <summary>
+///     One holding in the deal's tree: a holder's group, the child it holds classes of, and the collateral
+///     rows the group was paid from (<see cref="WaterfallResponse.UnderlyingCashflows" />). What the child's
+///     classes paid is in <see cref="WaterfallResponse.UnderlyingDeals" />, under its name.
+/// </summary>
+public class UnderlyingCashflowsDto
+{
+    /// <summary>The deal whose group holds the child's classes: the request's deal, or a deal below it.</summary>
+    public string Holder { get; set; } = "";
+
+    /// <summary>The holder's group that holds the child's classes.</summary>
+    public string GroupNum { get; set; } = "";
+
+    public string DealName { get; set; } = "";
+
+    /// <summary>The child's group number -> the group its rows carried in the request's collateral.</summary>
+    public Dictionary<string, string> CollateralGroups { get; set; } = new();
+
+    public List<HoldingDto> Holdings { get; set; } = new();
+
+    /// <summary>
+    ///     The holder group's collateral rows, minted from the held fraction of the held classes (summed
+    ///     over every child the group holds). The same list is on each of the group's entries.
+    /// </summary>
+    public List<PeriodCashflowDto> GroupCollateral { get; set; } = new();
+}
+
+/// <summary>What an underlying deal's classes paid: its one run, however many groups hold it (<see cref="WaterfallResponse.UnderlyingDeals" />).</summary>
+public class UnderlyingDealCashflowsDto
+{
+    /// <summary>Every class of the deal, as its own waterfall paid it.</summary>
+    public Dictionary<string, List<TrancheCashflowDto>> TrancheCashflows { get; set; } = new();
+
+    public WaterfallSummaryDto Summary { get; set; } = new();
 }
 
 /// <summary>
@@ -1277,6 +1404,22 @@ public class WaterfallResponse
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<InterestDiversionResultDto>? InterestDiversions { get; set; }
+
+    /// <summary>
+    ///     Every holding in the deal's tree of underlying deals (<see cref="GroupWaterfallDto.Underlying" />),
+    ///     top down: which holder's group holds which child's classes, and the rows the group was paid from.
+    ///     Present only when the deal states an underlying deal.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<UnderlyingCashflowsDto>? UnderlyingCashflows { get; set; }
+
+    /// <summary>
+    ///     Each underlying deal in the tree, by name, once: every class as its waterfall paid it. A deal held
+    ///     by several groups, at any depth, is run once and reported once, so the response grows with the
+    ///     distinct deals, not with the paths to them. Present only when the deal states an underlying deal.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, UnderlyingDealCashflowsDto>? UnderlyingDeals { get; set; }
 }
 
 public class InterestDiversionResultDto

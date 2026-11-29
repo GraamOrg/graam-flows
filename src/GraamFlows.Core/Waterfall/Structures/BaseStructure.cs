@@ -676,6 +676,13 @@ public abstract class BaseStructure : IWaterfall
         List<TriggerValue> triggerValues, PeriodCashflows adjPeriodCf)
     {
         dynGroup.ResetLockedOutClasses(adjPeriodCf.CashflowDate);
+        // A group whose classes are all interest-only (an agency group holding only IO strips) has
+        // no funded class: its notionals are not in Balance(), so the paid-off guard below stopped it
+        // before its first rule, every period, and the run was refused for want of an INTEREST
+        // structure the steps did state. Such a group runs its rules. (ComposableStructure only: it is
+        // the engine a unified waterfall's groups run on, and the one that refuses the missing structure.)
+        var funded = dynGroup.DealClasses is { Count: > 0 } || this is not ComposableStructure ||
+                     !dynGroup.DynamicClasses.Any(dc => dc.Tranche.CashflowTypeEnum == CashflowType.InterestOnly);
         foreach (var payRule in deal.PayRules.OrderBy(pr => pr.RuleExecutionOrder))
         {
             if (payRule.ClassGroupName.StartsWith("GROUP_"))
@@ -686,7 +693,7 @@ public abstract class BaseStructure : IWaterfall
             }
 
             // TODO: summing the balance for every rule is expensive. Need to figure out how to avoid it.
-            if (dynGroup.Balance() <= 0)
+            if (funded && dynGroup.Balance() <= 0)
                 break;
 
             var ruleCfAlloc = payRuleExecutor.ExecutePayRule(payRule, triggerValues, dynGroup, adjPeriodCf);
