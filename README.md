@@ -69,7 +69,7 @@ Runs are deterministic: the same request returns the same answer on any day and 
 | **Auto ABS / consumer installment** | Sequential and turbo structures, OC targets with yield supplement OC schedules, reserve accounts, OC release to the certificate |
 | **Private-label RMBS (non-QM, prime)** | Shifting interest, net WAC caps and cap carryover, trigger-dependent structures, excess-spread strips, step-up coupons, losses realized on liquidation, optional redemption |
 | **Credit risk transfer (CRT)** | Reference-pool deals: guaranteed interest, supplemental reduction, modification losses, computed variables, exchangeable (MACR) classes (e.g. STACR) |
-| **Agency CMO** | PAC/support, accrual (Z) classes and accretion-directed classes, fixed-share principal splits, notional IO classes, exchangeable (MX) combinations, several Security Groups each paid from its own collateral |
+| **Agency CMO** | PAC/support, accrual (Z) classes and accretion-directed classes, fixed-share principal splits, notional IO classes, exchangeable (MX) combinations, several Security Groups each paid from its own collateral, groups backed by classes of other deals (re-REMICs), run as nested waterfalls |
 | **CMBS** | Balloon loans on their own schedules, Actual/360 loans, interest reserve, prepayment penalties paid to IO classes, loan-specific certificates |
 | **CLO** | OC/IC coverage tests with interest-to-principal diversion, reinvestment, deferrable notes, incentive fee above a hurdle IRR, quarterly payment calendars |
 | **Credit card / revolving** | Master trusts and owner trusts on the revolving engine (`POST /api/revolving`) |
@@ -469,6 +469,34 @@ Two fields on a group cover a group that is not paid solely from its own collate
 A loan-specific group (a note held outside the pool, paying only its own classes, an interest-only class with the classes it is notional to, a vertical interest pro rata beside them) needs neither: it is a group's steps over its own classes.
 
 Refused: a class two groups' steps name unless the groups past the first state `sharesClasses`, a pooled group whose `INTEREST` step pays a class group 1's does not, an `interest` other than `own` or `pooled`, a group numbered other than 2, 3, ..., a group stated twice, any other step type in a group, explicit `dealStructures` beside the groups, an engine other than ComposableStructure, and collateral whose groups are not exactly the waterfall's (a group with steps and no collateral, or collateral no group's steps pay).
+
+A group whose classes are all interest-only (a group holding only IO strips) is paid like any other: its classes' notional follows its collateral's balance.
+
+### Groups backed by other deals (nested waterfalls)
+
+A group whose Trust Assets are classes of another deal (an agency re-REMIC's Underlying Certificates) states that deal under `underlying`, on the group (`groups[n].underlying`) or, for group 1, on the waterfall (`unifiedWaterfall.underlying`):
+
+```json
+"groups": [{
+  "groupNum": "2",
+  "steps": [ ...group 2's steps over its own classes... ],
+  "underlying": [{
+    "deal": { "dealName": "CHILD", "tranches": [...], "exchangeShares": [...], "unifiedWaterfall": {...} },
+    "collateralGroup": "2:CHILD",
+    "currentBalances": { "AC": 42000000, "BK": 10000000 },
+    "holdings": [{ "class": "BC", "fraction": 1.0 }]
+  }]
+}]
+```
+
+- The child deal is whole: its own tranches, waterfall and exchange shares. Its loans are rows of the same request's `collateralCashflows`, projected in the same `/api/calccollateral` call and on the same assumptions as the parent's, and tagged with a group number of their own (`collateralGroup`; a child of several groups states `collateralGroups`, each of its group numbers to the tag its rows carry). A child's group that itself holds another deal needs no tag.
+- `currentBalances` sets each child class's balance at the projection date, in dollars; a class not named keeps its tranche's factor.
+- The engine runs the child's waterfall on its rows, then mints the group's collateral rows from the held `fraction` of each held class, month by month: scheduled and unscheduled principal, interest (as interest and net interest), begin and end balance and prepayment penalties. The group's rate is the period's interest over its begin balance, so a net-WAC class bears the held class's rate. An interest-only holding passes up its interest on the held fraction of its notional, and no principal. An exchange (MX) class is held like any other class.
+- The group is then paid by its own steps, as if those rows had been posted to it.
+- A child may hold other deals in turn, down to 4 trusts below the top deal. A child held by two groups (each a class of it) is run once and must be stated identically in both.
+- The response's `underlyingCashflows` reports, for each group and child, every child class as the child's waterfall paid it, the child's own `underlyingCashflows`, and the rows the group was paid from (`groupCollateral`). A deal with no `underlying` is run exactly as before and reports none.
+
+Refused: a chain deeper than 4 trusts or one that returns to a deal; a child with no name or classes; a held class or a current balance for a class the child does not state; a fraction outside (0, 1]; a class held twice; a child's tag that is one of the parent's own groups, claimed by two children, or reused down the chain; a child whose loan-paid groups' rows are not all stated, or not in the collateral; a group with an underlying and collateral rows of its own; a group holding both interest-only and principal classes; a child that distributes on two dates in one month, or whose held class pays in a month its collateral does not (a child paying on a schedule apart from the parent's is not modelled yet); a written-down held class; and any refusal of the child's own, under the parent's name.
 
 ### Prepayment penalties
 

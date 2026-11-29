@@ -287,6 +287,12 @@ public class WaterfallRunner
         if (dto.UnifiedWaterfall != null)
         {
             UnifiedWaterfallBuilder.ValidateSteps(dto.UnifiedWaterfall, dto.DealName);
+            // A group backed by another deal is a nested waterfall, run by POST /api/waterfall. Built
+            // here, the group would have no collateral and its child would never be run.
+            if (UnderlyingWaterfall.States(dto))
+                throw new InvalidOperationException(
+                    $"Deal {dto.DealName}: a group backed by another deal's classes (underlying) is run by " +
+                    "POST /api/waterfall; the CLI does not run nested waterfalls.");
             deal.DeclaresReserveDeposit = UnifiedWaterfallBuilder.DeclaresReserveDeposit(dto.UnifiedWaterfall);
 
             // Always use ComposableStructure as it's the only supported engine

@@ -54,138 +54,7 @@ public class WaterfallController : ControllerBase
 
         try
         {
-            // Build deal from DTO, applying factors if provided
-            var deal = BuildDeal(request.Deal, request.ProjectionDate, request.Factors);
-            if (request.ReportCashLedger == true && deal is Deal ledgerDeal)
-                ledgerDeal.ReportCashLedger = true;
-
-            // Convert collateral cashflows
-            var collateralCashflows = ConvertCollateralCashflows(request.CollateralCashflows);
-
-            // Create rate provider
-            var rateProvider = BuildRateProvider(marketRates);
-
-            // Create assumptions. The first parameter of CreateConstAssumptions is the SETTLE
-            // date, and this passed ProjectionDate for it unconditionally — the two are
-            // different quantities and callers already distinguish them (see
-            // WaterfallRequest.SettleDate). Falls back to ProjectionDate when the caller does
-            // not say, which is exactly what happened before, so a request that omits it is
-            // byte-for-byte unchanged.
-            var anchorAbsT = DateUtil.CalcAbsT(request.ProjectionDate);
-            var settleDate = request.SettleDate ?? request.ProjectionDate;
-            var assumps = DealLevelAssumptions.CreateConstAssumptions(settleDate, anchorAbsT, 0, 0, 0);
-
-            // Add trigger forecasts if provided
-            if (request.TriggerForecasts != null)
-                foreach (var tf in request.TriggerForecasts)
-                    assumps.AddTriggerForecast(tf.TriggerName, tf.GroupNum.ToString(), tf.AlwaysTrigger);
-
-            // Get waterfall engine
-            var waterfallEngine = WaterfallFactory.GetWaterfall(deal.CashflowEngine);
-
-            // Execute waterfall
-            var firstProjDate = collateralCashflows.PeriodCashflows.FirstOrDefault()?.CashflowDate ??
-                                request.ProjectionDate;
-            // Revolving-pool reinvestment over HTTP (graam-flows#62; harmony #4501).
-            // BuildDeal already mapped + VALIDATED deal.reinvestment, but until now the
-            // loop only ran on the CLI path (WaterfallRunner -> CfCore instance) — the
-            // API accepted the config and then never consumed it, so ON and OFF produced
-            // byte-identical waterfalls. Compose exactly as CfCore.GenerateAssetCashflows
-            // does: cohort cashflows from the posted base pool, appended before the
-            // waterfall distributes. Additive — no config, no change.
-            IList<ReinvestmentPurchase> purchases = new List<ReinvestmentPurchase>();
-            ReinvestmentAssumptionResolutionDto? reinvestResolution = null;
-            DealCashflows? reinvestedWaterfall = null;
-            if (deal.ReinvestmentConfig is { } reinvestCfg && reinvestCfg.Templates.Count > 0)
-            {
-                var basePool = collateralCashflows.PeriodCashflows.ToList();
-
-                // graam-harmony#5577. `assumps` above is a ZEROED placeholder: this endpoint
-                // receives already-projected collateral, so it never needed prepay/default
-                // assumptions and CreateConstAssumptions(..., 0, 0, 0) was enough for trigger
-                // forecasts and the settle date. Reinvestment then reused it, and every bought
-                // cohort ran at CPR 0 / CDR 0 / severity 0 — measured on a live CLO: 71
-                // consecutive post-window periods with zero prepayments on a 20-CPR pool.
-                //
-                // Project cohorts on the assumptions the caller actually ran, when it says so.
-                // A caller that sends none keeps the old behaviour, and the response says which
-                // of the two happened rather than leaving it to be assumed.
-                var reinvestAssumps = request.Assumptions is { } adto
-                    ? AssumptionsFactory.CreateAssumptions(request.ProjectionDate, anchorAbsT, adto)
-                    : assumps;
-                reinvestResolution = new ReinvestmentAssumptionResolutionDto
-                {
-                    Source = request.Assumptions is null ? "zeroed" : "supplied",
-                    Detail = request.Assumptions is null
-                        ? "The request carried no `assumptions`, so collateral bought by the "
-                          + "reinvestment loop was projected at CPR 0 / CDR 0 / severity 0 — it "
-                          + "never prepays and never defaults. Send `assumptions` to project "
-                          + "bought cohorts on the same basis as the posted pool."
-                        : "Collateral bought by the reinvestment loop was projected on the "
-                          + "request's own `assumptions`, the same basis as the posted pool."
-                };
-
-                // Reinvestment + waterfall, to a fixed point when the deal carries an interest
-                // diversion test (its cure buys collateral); one pass otherwise.
-                var run = CfCore.RunReinvestingWaterfall(
-                    deal, collateralCashflows, reinvestCfg, firstProjDate, reinvestAssumps, rateProvider,
-                    cc => WaterfallFactory.GetWaterfall(deal.CashflowEngine)
-                        .Waterfall(deal, rateProvider, firstProjDate, cc, assumps, new TrancheAllocator()));
-                collateralCashflows = run.Collateral;
-                purchases = run.Purchases;
-                reinvestedWaterfall = run.Waterfall;
-            }
-
-            var dealCashflows = reinvestedWaterfall ?? waterfallEngine.Waterfall(deal, rateProvider, firstProjDate,
-                collateralCashflows, assumps, new TrancheAllocator());
-
-            // Convert to response
-            var response = ConvertToResponse(dealCashflows, settleDate);
-            if (dealCashflows.CashLedger is { } cashLedger)
-                response.CashLedger = new CashLedgerDto
-                {
-                    Collected = cashLedger.Collected,
-                    LeftInterest = cashLedger.LeftInterest,
-                    LeftPrincipal = cashLedger.LeftPrincipal,
-                    Overdrawn = cashLedger.Overdrawn,
-                    PeriodsLeft = cashLedger.PeriodsLeft,
-                    Steps = cashLedger.Steps.Select(s => new CashLedgerStepDto
-                    {
-                        Step = s.Key, Periods = s.Value.Periods, Taken = s.Value.Taken, Paid = s.Value.Paid,
-                        TakenNotPaid = s.Value.TakenNotPaid, PaidNotTaken = s.Value.PaidNotTaken,
-                        PeriodsOff = s.Value.PeriodsOff, FirstPeriodOff = s.Value.FirstPeriodOff,
-                        LargestGap = s.Value.LargestGap, PaidPastBalance = s.Value.PaidPastBalance,
-                        Overdrew = s.Value.Overdrew
-                    }).ToList()
-                };
-
-            // Say what the run priced its floating indices on — see CalcCollateralController for
-            // why this is on every successful response rather than only the degraded ones.
-            response.MarketRateResolution = marketRates.Describe();
-
-            // Say what the reinvestment loop projected BOUGHT collateral on (graam-harmony#5577).
-            // Null on a run that does not reinvest — there is nothing to disclose.
-            response.ReinvestmentAssumptionResolution = reinvestResolution;
-
-            // What the interest diversion test diverted, whenever the deal carries one.
-            if (deal.InterestDiversion != null)
-                response.InterestDiversions = dealCashflows.InterestDiversions.Select(d => new InterestDiversionResultDto
-                {
-                    Date = d.Date, RatioPct = d.RatioPct, CureCash = d.CureCash, Diverted = d.Diverted
-                }).ToList();
-
-            // Opt-in: the collateral the waterfall actually distributed. With reinvestment this
-            // is the posted pool merged with the bought collateral — principal NET of purchases,
-            // later interest/principal/losses including the bought assets — plus the purchase
-            // record, which is the only place the act of buying is visible.
-            if (request.IncludeCollateralCashflows)
-            {
-                response.CollateralCashflows = CollateralCashflowMapper.ToDtos(
-                    collateralCashflows.PeriodCashflows
-                        .OrderBy(c => c.CashflowDate)
-                        .ThenBy(c => c.GroupNum, StringComparer.Ordinal));
-                response.AssetReinvestment = purchases.Select(ReinvestmentPurchaseDto.From).ToList();
-            }
+            var response = Run(request, marketRates, new List<string> { request.Deal.DealName });
 
             stopwatch.Stop();
             var totalTrancheCashflows = response.TrancheCashflows.Values.Sum(cfs => cfs.Count);
@@ -209,6 +78,169 @@ public class WaterfallController : ControllerBase
             var reported = Unwrap(ex);
             return BadRequest(new { error = reported.Message, stackTrace = reported.StackTrace });
         }
+    }
+
+    /// <summary>
+    ///     Build the deal, distribute the collateral and say what was paid. A deal whose groups hold
+    ///     classes of other deals (<see cref="GroupWaterfallDto.Underlying" />) has each child run here
+    ///     first, one level down, and its groups paid from the held fraction of the child's classes; a
+    ///     deal that states none distributes the request's collateral as it came.
+    /// </summary>
+    /// <param name="chain">the deal names from the top of an underlying chain to this deal, inclusive.</param>
+    private WaterfallResponse Run(WaterfallRequest request, MarketRateResolution marketRates, IReadOnlyList<string> chain)
+    {
+        var underlying = UnderlyingWaterfall.States(request.Deal)
+            ? UnderlyingWaterfall.Resolve(request, chain, RunChild)
+            : null;
+        var collateralDtos = underlying?.Collateral ?? request.CollateralCashflows;
+
+        // Build deal from DTO, applying factors if provided
+        var deal = BuildDeal(request.Deal, request.ProjectionDate, request.Factors);
+        if (request.ReportCashLedger == true && deal is Deal ledgerDeal)
+            ledgerDeal.ReportCashLedger = true;
+
+        // Convert collateral cashflows
+        var collateralCashflows = ConvertCollateralCashflows(collateralDtos);
+
+        // Create rate provider
+        var rateProvider = BuildRateProvider(marketRates);
+
+        // Create assumptions. The first parameter of CreateConstAssumptions is the SETTLE
+        // date, and this passed ProjectionDate for it unconditionally — the two are
+        // different quantities and callers already distinguish them (see
+        // WaterfallRequest.SettleDate). Falls back to ProjectionDate when the caller does
+        // not say, which is exactly what happened before, so a request that omits it is
+        // byte-for-byte unchanged.
+        var anchorAbsT = DateUtil.CalcAbsT(request.ProjectionDate);
+        var settleDate = request.SettleDate ?? request.ProjectionDate;
+        var assumps = DealLevelAssumptions.CreateConstAssumptions(settleDate, anchorAbsT, 0, 0, 0);
+
+        // Add trigger forecasts if provided
+        if (request.TriggerForecasts != null)
+            foreach (var tf in request.TriggerForecasts)
+                assumps.AddTriggerForecast(tf.TriggerName, tf.GroupNum.ToString(), tf.AlwaysTrigger);
+
+        // Get waterfall engine
+        var waterfallEngine = WaterfallFactory.GetWaterfall(deal.CashflowEngine);
+
+        // Execute waterfall
+        var firstProjDate = collateralCashflows.PeriodCashflows.FirstOrDefault()?.CashflowDate ??
+                            request.ProjectionDate;
+        // Revolving-pool reinvestment over HTTP (graam-flows#62; harmony #4501).
+        // BuildDeal already mapped + VALIDATED deal.reinvestment, but until now the
+        // loop only ran on the CLI path (WaterfallRunner -> CfCore instance) — the
+        // API accepted the config and then never consumed it, so ON and OFF produced
+        // byte-identical waterfalls. Compose exactly as CfCore.GenerateAssetCashflows
+        // does: cohort cashflows from the posted base pool, appended before the
+        // waterfall distributes. Additive — no config, no change.
+        IList<ReinvestmentPurchase> purchases = new List<ReinvestmentPurchase>();
+        ReinvestmentAssumptionResolutionDto? reinvestResolution = null;
+        DealCashflows? reinvestedWaterfall = null;
+        if (deal.ReinvestmentConfig is { } reinvestCfg && reinvestCfg.Templates.Count > 0)
+        {
+            var basePool = collateralCashflows.PeriodCashflows.ToList();
+
+            // graam-harmony#5577. `assumps` above is a ZEROED placeholder: this endpoint
+            // receives already-projected collateral, so it never needed prepay/default
+            // assumptions and CreateConstAssumptions(..., 0, 0, 0) was enough for trigger
+            // forecasts and the settle date. Reinvestment then reused it, and every bought
+            // cohort ran at CPR 0 / CDR 0 / severity 0 — measured on a live CLO: 71
+            // consecutive post-window periods with zero prepayments on a 20-CPR pool.
+            //
+            // Project cohorts on the assumptions the caller actually ran, when it says so.
+            // A caller that sends none keeps the old behaviour, and the response says which
+            // of the two happened rather than leaving it to be assumed.
+            var reinvestAssumps = request.Assumptions is { } adto
+                ? AssumptionsFactory.CreateAssumptions(request.ProjectionDate, anchorAbsT, adto)
+                : assumps;
+            reinvestResolution = new ReinvestmentAssumptionResolutionDto
+            {
+                Source = request.Assumptions is null ? "zeroed" : "supplied",
+                Detail = request.Assumptions is null
+                    ? "The request carried no `assumptions`, so collateral bought by the "
+                      + "reinvestment loop was projected at CPR 0 / CDR 0 / severity 0 — it "
+                      + "never prepays and never defaults. Send `assumptions` to project "
+                      + "bought cohorts on the same basis as the posted pool."
+                    : "Collateral bought by the reinvestment loop was projected on the "
+                      + "request's own `assumptions`, the same basis as the posted pool."
+            };
+
+            // Reinvestment + waterfall, to a fixed point when the deal carries an interest
+            // diversion test (its cure buys collateral); one pass otherwise.
+            var run = CfCore.RunReinvestingWaterfall(
+                deal, collateralCashflows, reinvestCfg, firstProjDate, reinvestAssumps, rateProvider,
+                cc => WaterfallFactory.GetWaterfall(deal.CashflowEngine)
+                    .Waterfall(deal, rateProvider, firstProjDate, cc, assumps, new TrancheAllocator()));
+            collateralCashflows = run.Collateral;
+            purchases = run.Purchases;
+            reinvestedWaterfall = run.Waterfall;
+        }
+
+        var dealCashflows = reinvestedWaterfall ?? waterfallEngine.Waterfall(deal, rateProvider, firstProjDate,
+            collateralCashflows, assumps, new TrancheAllocator());
+
+        // Convert to response
+        var response = ConvertToResponse(dealCashflows, settleDate);
+        if (dealCashflows.CashLedger is { } cashLedger)
+            response.CashLedger = new CashLedgerDto
+            {
+                Collected = cashLedger.Collected,
+                LeftInterest = cashLedger.LeftInterest,
+                LeftPrincipal = cashLedger.LeftPrincipal,
+                Overdrawn = cashLedger.Overdrawn,
+                PeriodsLeft = cashLedger.PeriodsLeft,
+                Steps = cashLedger.Steps.Select(s => new CashLedgerStepDto
+                {
+                    Step = s.Key, Periods = s.Value.Periods, Taken = s.Value.Taken, Paid = s.Value.Paid,
+                    TakenNotPaid = s.Value.TakenNotPaid, PaidNotTaken = s.Value.PaidNotTaken,
+                    PeriodsOff = s.Value.PeriodsOff, FirstPeriodOff = s.Value.FirstPeriodOff,
+                    LargestGap = s.Value.LargestGap, PaidPastBalance = s.Value.PaidPastBalance,
+                    Overdrew = s.Value.Overdrew
+                }).ToList()
+            };
+
+        // Say what the run priced its floating indices on — see CalcCollateralController for
+        // why this is on every successful response rather than only the degraded ones.
+        response.MarketRateResolution = marketRates.Describe();
+
+        // Say what the reinvestment loop projected BOUGHT collateral on (graam-harmony#5577).
+        // Null on a run that does not reinvest — there is nothing to disclose.
+        response.ReinvestmentAssumptionResolution = reinvestResolution;
+
+        // What the interest diversion test diverted, whenever the deal carries one.
+        if (deal.InterestDiversion != null)
+            response.InterestDiversions = dealCashflows.InterestDiversions.Select(d => new InterestDiversionResultDto
+            {
+                Date = d.Date, RatioPct = d.RatioPct, CureCash = d.CureCash, Diverted = d.Diverted
+            }).ToList();
+
+        // Opt-in: the collateral the waterfall actually distributed. With reinvestment this
+        // is the posted pool merged with the bought collateral — principal NET of purchases,
+        // later interest/principal/losses including the bought assets — plus the purchase
+        // record, which is the only place the act of buying is visible.
+        if (request.IncludeCollateralCashflows)
+        {
+            response.CollateralCashflows = CollateralCashflowMapper.ToDtos(
+                collateralCashflows.PeriodCashflows
+                    .OrderBy(c => c.CashflowDate)
+                    .ThenBy(c => c.GroupNum, StringComparer.Ordinal));
+            response.AssetReinvestment = purchases.Select(ReinvestmentPurchaseDto.From).ToList();
+        }
+
+        response.UnderlyingCashflows = underlying?.Underlying;
+        return response;
+    }
+
+    /// <summary>A child deal's run, one level down an underlying chain: validated as a request is, then <see cref="Run" />.</summary>
+    private WaterfallResponse RunChild(WaterfallRequest child, IReadOnlyList<string> chain)
+    {
+        var error = ValidateRequest(child);
+        if (error != null)
+            throw new InvalidOperationException(error);
+        var marketRates = MarketRateResolver.Resolve(child.MarketRates);
+        if (marketRates.Error != null)
+            throw new InvalidOperationException(marketRates.Error);
+        return Run(child, marketRates, chain);
     }
 
     /// <summary>

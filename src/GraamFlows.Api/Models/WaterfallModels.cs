@@ -753,6 +753,13 @@ public class UnifiedWaterfallDto
     public List<GroupWaterfallDto>? Groups { get; set; }
 
     /// <summary>
+    ///     Group "1"'s underlying certificates, when its Trust Assets are classes of other deals (see
+    ///     <see cref="GroupWaterfallDto.Underlying" />). Absent, group 1 is paid from its own collateral rows.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<UnderlyingDealDto>? Underlying { get; set; }
+
+    /// <summary>
     /// Explicit execution order for ComposableStructure.
     /// If not provided, the engine runs its default order; it does not read one from Steps,
     /// except that RESERVE_DEPOSIT is in it only when Steps declares one.
@@ -998,6 +1005,96 @@ public class GroupWaterfallDto
     ///     group 1's INTEREST step also pays. A period with no group-1 row keeps the group's interest.
     /// </summary>
     public string? Interest { get; set; }
+
+    /// <summary>
+    ///     The group's Trust Assets are classes of other deals (an agency re-REMIC's Underlying
+    ///     Certificates): each child deal is run whole, by this same waterfall, on its own loans' rows in
+    ///     the request's collateral, and the group is paid from the held fraction of each held class's
+    ///     cashflows, which become the group's collateral rows. A group that states underlying deals has
+    ///     no collateral rows of its own. Absent, the group is paid from its own rows, as before.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<UnderlyingDealDto>? Underlying { get; set; }
+}
+
+/// <summary>
+///     A deal whose classes a collateral group holds (<see cref="GroupWaterfallDto.Underlying" />). The
+///     child is a whole deal: its own tranches, unified waterfall (whose groups may hold underlying deals
+///     in turn, to <see cref="Transformers.UnderlyingWaterfall.MaxDepth" /> trusts down) and exchange
+///     shares. Its loans are rows of the request's collateral, projected in the same collateral call
+///     and on the same assumptions as the parent's, tagged with a group number of their own.
+/// </summary>
+public class UnderlyingDealDto
+{
+    /// <summary>The child deal, whole. Its name identifies it in the chain (a chain that returns to a deal is refused).</summary>
+    public DealDto Deal { get; set; } = new();
+
+    /// <summary>
+    ///     For a child of one group: the group number its loans' rows carry in the request's collateral
+    ///     (e.g. "2:CHILD"). Never one of the parent's own groups.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CollateralGroup { get; set; }
+
+    /// <summary>
+    ///     For a child of several groups: each of the child's group numbers ("1", "2", ...) -> the group
+    ///     number its rows carry in the request's collateral. Every one of the child's groups is stated.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? CollateralGroups { get; set; }
+
+    /// <summary>
+    ///     Each child class's balance at the projection date, in dollars (the trustee's current class
+    ///     factor x its original balance). A class not named keeps its tranche's own factor.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, double>? CurrentBalances { get; set; }
+
+    /// <summary>The child classes the group holds, each with the fraction of it held.</summary>
+    public List<HoldingDto> Holdings { get; set; } = new();
+}
+
+/// <summary>A class of a child deal a group holds, and the fraction of it.</summary>
+public class HoldingDto
+{
+    /// <summary>The child's class (a tranche or an exchange class) the group holds.</summary>
+    public string Class { get; set; } = "";
+
+    /// <summary>
+    ///     The fraction of the class's balance held: above 0, at most 1 (0.634697375525 for
+    ///     63.4697375525%). An interest-only class is held for that fraction of its interest, on that
+    ///     fraction of its notional.
+    /// </summary>
+    public double Fraction { get; set; }
+}
+
+/// <summary>What a child deal paid, and the collateral rows its group was paid from (<see cref="WaterfallResponse.UnderlyingCashflows" />).</summary>
+public class UnderlyingCashflowsDto
+{
+    /// <summary>The parent's group that holds the child's classes.</summary>
+    public string GroupNum { get; set; } = "";
+
+    public string DealName { get; set; } = "";
+
+    /// <summary>The child's group number -> the group its rows carried in the request's collateral.</summary>
+    public Dictionary<string, string> CollateralGroups { get; set; } = new();
+
+    public List<HoldingDto> Holdings { get; set; } = new();
+
+    /// <summary>Every class of the child, as the child's own waterfall paid it.</summary>
+    public Dictionary<string, List<TrancheCashflowDto>> TrancheCashflows { get; set; } = new();
+
+    public WaterfallSummaryDto Summary { get; set; } = new();
+
+    /// <summary>The child's own underlying deals, when it holds any.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<UnderlyingCashflowsDto>? UnderlyingCashflows { get; set; }
+
+    /// <summary>
+    ///     The parent group's collateral rows, minted from the held fraction of the held classes (summed
+    ///     over every child the group holds). The same list is on each of the group's entries.
+    /// </summary>
+    public List<PeriodCashflowDto> GroupCollateral { get; set; } = new();
 }
 
 /// <summary>
@@ -1277,6 +1374,14 @@ public class WaterfallResponse
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<InterestDiversionResultDto>? InterestDiversions { get; set; }
+
+    /// <summary>
+    ///     Each child deal a group holds classes of (<see cref="GroupWaterfallDto.Underlying" />): every
+    ///     class as the child's waterfall paid it, and the rows the group was paid from. Present only when
+    ///     the deal states an underlying deal.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<UnderlyingCashflowsDto>? UnderlyingCashflows { get; set; }
 }
 
 public class InterestDiversionResultDto
