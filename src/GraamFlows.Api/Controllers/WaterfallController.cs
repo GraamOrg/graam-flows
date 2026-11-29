@@ -54,7 +54,7 @@ public class WaterfallController : ControllerBase
 
         try
         {
-            var response = Run(request, marketRates, new List<string> { request.Deal.DealName });
+            var response = Run(request, marketRates, tree: null);
 
             stopwatch.Stop();
             var totalTrancheCashflows = response.TrancheCashflows.Values.Sum(cfs => cfs.Count);
@@ -86,11 +86,11 @@ public class WaterfallController : ControllerBase
     ///     first, one level down, and its groups paid from the held fraction of the child's classes; a
     ///     deal that states none distributes the request's collateral as it came.
     /// </summary>
-    /// <param name="chain">the deal names from the top of an underlying chain to this deal, inclusive.</param>
-    private WaterfallResponse Run(WaterfallRequest request, MarketRateResolution marketRates, IReadOnlyList<string> chain)
+    /// <param name="tree">the underlying tree this deal is in; null for a request's own deal, whose tree is checked here.</param>
+    private WaterfallResponse Run(WaterfallRequest request, MarketRateResolution marketRates, UnderlyingWaterfall.Tree? tree)
     {
         var underlying = UnderlyingWaterfall.States(request.Deal)
-            ? UnderlyingWaterfall.Resolve(request, chain, RunChild)
+            ? UnderlyingWaterfall.Resolve(request, tree ?? UnderlyingWaterfall.Tree.Top(request), RunChild)
             : null;
         var collateralDtos = underlying?.Collateral ?? request.CollateralCashflows;
 
@@ -228,11 +228,12 @@ public class WaterfallController : ControllerBase
         }
 
         response.UnderlyingCashflows = underlying?.Underlying;
+        response.UnderlyingDeals = underlying?.Deals;
         return response;
     }
 
     /// <summary>A child deal's run, one level down an underlying chain: validated as a request is, then <see cref="Run" />.</summary>
-    private WaterfallResponse RunChild(WaterfallRequest child, IReadOnlyList<string> chain)
+    private WaterfallResponse RunChild(WaterfallRequest child, UnderlyingWaterfall.Tree tree)
     {
         var error = ValidateRequest(child);
         if (error != null)
@@ -240,7 +241,7 @@ public class WaterfallController : ControllerBase
         var marketRates = MarketRateResolver.Resolve(child.MarketRates);
         if (marketRates.Error != null)
             throw new InvalidOperationException(marketRates.Error);
-        return Run(child, marketRates, chain);
+        return Run(child, marketRates, tree);
     }
 
     /// <summary>

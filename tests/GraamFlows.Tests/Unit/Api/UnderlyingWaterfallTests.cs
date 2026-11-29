@@ -3,6 +3,7 @@ using FluentAssertions;
 using GraamFlows.Api.Controllers;
 using GraamFlows.Api.Json;
 using GraamFlows.Api.Models;
+using GraamFlows.Api.Transformers;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -313,7 +314,7 @@ public class UnderlyingWaterfallTests
     public void The_held_class_is_the_childs_own_waterfall_run_on_its_own_loans()
     {
         var response = Ok(Request());
-        var bc = response.UnderlyingCashflows!.Single(u => u.GroupNum == "2").TrancheCashflows["BC"];
+        var bc = response.UnderlyingDeals!["SYNTH_CHILD"].TrancheCashflows["BC"];
         var reference = ChildReference();
         reference.Count.Should().BeGreaterThan(100);
         for (var i = 0; i < reference.Count; i++)
@@ -358,7 +359,7 @@ public class UnderlyingWaterfallTests
     public void Every_period_the_group_pays_out_exactly_the_cash_of_the_class_it_holds()
     {
         var response = Ok(Request());
-        var bc = response.UnderlyingCashflows!.Single(u => u.GroupNum == "2").TrancheCashflows["BC"];
+        var bc = response.UnderlyingDeals!["SYNTH_CHILD"].TrancheCashflows["BC"];
         var cf = response.TrancheCashflows;
         for (var i = 0; i < bc.Count && bc[i].BeginBalance > 0; i++)
         {
@@ -483,9 +484,9 @@ public class UnderlyingWaterfallTests
     public void A_child_held_by_two_groups_is_run_once_and_reported_under_each()
     {
         var response = Ok(Request());
-        response.UnderlyingCashflows!.Select(u => (u.GroupNum, u.DealName)).Should()
-            .BeEquivalentTo(new[] { ("2", "SYNTH_CHILD"), ("3", "SYNTH_CHILD") });
-        response.UnderlyingCashflows![0].TrancheCashflows.Should().BeSameAs(response.UnderlyingCashflows[1].TrancheCashflows);
+        response.UnderlyingCashflows!.Select(u => (u.Holder, u.GroupNum, u.DealName)).Should()
+            .BeEquivalentTo(new[] { ("SYNTH_PARENT", "2", "SYNTH_CHILD"), ("SYNTH_PARENT", "3", "SYNTH_CHILD") });
+        response.UnderlyingDeals!.Keys.Should().Equal("SYNTH_CHILD");
         response.TrancheCashflows.Keys.Should().NotContain("BC", "a child's classes are reported under the child, not the parent");
     }
 
@@ -501,75 +502,275 @@ public class UnderlyingWaterfallTests
             r.Deal.UnifiedWaterfall.ExecutionOrder = Order;
         }));
         response.UnderlyingCashflows.Should().BeNull();
+        response.UnderlyingDeals.Should().BeNull();
         JsonSerializer.Serialize(response, ApiJson.Options).Should().NotContain("underlying");
     }
 
-    // ------------------------------------------------------------------------------------- chains
+    // ------------------------------------------------------------------------------------- trees
+
+    /// <summary>A pass-through trust: one class, P{name}, bearing its group's rate.</summary>
+    private static DealDto Trust(string name, double original = ChildPool) => new()
+    {
+        DealName = name, WaterfallType = "ComposableStructure", InterestTreatment = "Guaranteed",
+        Tranches = new List<TrancheDto> { Class($"P{name}", original, ChildFirstPay) },
+        UnifiedWaterfall = new UnifiedWaterfallDto { ExecutionOrder = Order, Steps = Steps(new[] { $"P{name}" }, new[] { $"P{name}" }) }
+    };
+
+    /// <summary>A holding of <paramref name="fraction" /> of a trust's one class; <paramref name="tag" /> for a trust on loans.</summary>
+    private static UnderlyingDealDto Holds(DealDto child, double fraction = 1.0, string? tag = null) => new()
+    {
+        Deal = child, CollateralGroup = tag,
+        Holdings = new List<HoldingDto> { new() { Class = $"P{child.DealName}", Fraction = fraction } }
+    };
+
+    /// <summary>Group 1 of <paramref name="deal" /> holds <paramref name="u" />.</summary>
+    private static DealDto Holding(DealDto deal, UnderlyingDealDto u)
+    {
+        deal.UnifiedWaterfall!.Underlying = new List<UnderlyingDealDto> { u };
+        return deal;
+    }
+
+    /// <summary>A group of its own in <paramref name="deal" />, with one class, holding <paramref name="u" />.</summary>
+    private static void AddGroup(DealDto deal, string groupNum, double original, UnderlyingDealDto u)
+    {
+        var cls = $"P{deal.DealName}_{groupNum}";
+        deal.Tranches.Add(Class(cls, original, ChildFirstPay, order: deal.Tranches.Count));
+        deal.UnifiedWaterfall!.Groups ??= new List<GroupWaterfallDto>();
+        deal.UnifiedWaterfall.Groups.Add(new GroupWaterfallDto
+            { GroupNum = groupNum, Steps = Steps(new[] { cls }, new[] { cls }), Underlying = new List<UnderlyingDealDto> { u } });
+    }
+
+    private static WaterfallRequest On(DealDto top, params (string Tag, double Scale)[] pools) => new()
+    {
+        ProjectionDate = ChildFirstPay.AddMonths(-1), Deal = top,
+        CollateralCashflows = (pools.Length == 0 ? new[] { ("POOL", 1.0) } : pools)
+            .SelectMany(p => ChildCollateral(p.Item1).Select(r => Scaled(r, p.Item2))).ToList()
+    };
+
+    private static PeriodCashflowDto Scaled(PeriodCashflowDto r, double k)
+    {
+        r.BeginBalance *= k; r.Balance *= k; r.ScheduledPrincipal *= k; r.UnscheduledPrincipal *= k;
+        r.Interest *= k; r.NetInterest *= k;
+        return r;
+    }
 
     /// <summary>
     ///     A chain of pass-through trusts: L0 holds all of L1's class, which holds all of L2's, ... and the
-    ///     last, L{levels}, holds the loans. Each class bears its group's rate.
+    ///     last, L{levels}, holds the loans.
     /// </summary>
-    private static WaterfallRequest Chain(int levels, Action<List<DealDto>>? edit = null)
+    internal static WaterfallRequest Chain(int levels, Action<List<DealDto>>? edit = null)
     {
-        var deals = new List<DealDto>();
-        for (var k = 0; k <= levels; k++)
-            deals.Add(new DealDto
-            {
-                DealName = $"L{k}", WaterfallType = "ComposableStructure", InterestTreatment = "Guaranteed",
-                Tranches = new List<TrancheDto> { Class($"P{k}", ChildPool, ChildFirstPay) },
-                UnifiedWaterfall = new UnifiedWaterfallDto { ExecutionOrder = Order, Steps = Steps(new[] { $"P{k}" }, new[] { $"P{k}" }) }
-            });
+        var deals = Enumerable.Range(0, levels + 1).Select(k => Trust($"L{k}")).ToList();
         for (var k = 0; k < levels; k++)
-            deals[k].UnifiedWaterfall!.Underlying = new List<UnderlyingDealDto>
-            {
-                new()
-                {
-                    Deal = deals[k + 1], CollateralGroup = k + 1 == levels ? "POOL" : null,
-                    Holdings = new List<HoldingDto> { new() { Class = $"P{k + 1}", Fraction = 1.0 } }
-                }
-            };
+            Holding(deals[k], Holds(deals[k + 1], tag: k + 1 == levels ? "POOL" : null));
         edit?.Invoke(deals);
-        return new WaterfallRequest
-        {
-            ProjectionDate = ChildFirstPay.AddMonths(-1), CollateralCashflows = ChildCollateral("POOL"), Deal = deals[0]
-        };
+        return On(deals[0]);
     }
 
-    [Fact]
-    public void A_chain_four_trusts_deep_passes_the_loans_through_every_level()
+    /// <summary>A class pays its fraction of the pool each period: principal and interest, to 1e-6.</summary>
+    private static void PaysItsShareOfThePool(List<TrancheCashflowDto> cfs, double share)
     {
-        var response = Ok(Chain(4));
-        var top = response.TrancheCashflows["P0"];
         var pool = ChildCollateral();
+        cfs.Should().HaveCount(pool.Count);
         for (var i = 0; i < pool.Count; i++)
         {
             var label = $"period {i + 1}";
-            (top[i].ScheduledPrincipal + top[i].UnscheduledPrincipal)
-                .Should().BeApproximately(pool[i].ScheduledPrincipal + pool[i].UnscheduledPrincipal, Tol, label);
-            top[i].Interest.Should().BeApproximately(pool[i].Interest, Tol, label);
+            (cfs[i].ScheduledPrincipal + cfs[i].UnscheduledPrincipal)
+                .Should().BeApproximately(share * (pool[i].ScheduledPrincipal + pool[i].UnscheduledPrincipal), Tol, label);
+            cfs[i].Interest.Should().BeApproximately(share * pool[i].Interest, Tol, label);
+            cfs[i].Balance.Should().BeApproximately(share * pool[i].Balance, Tol, label);
         }
+    }
 
-        var level = response.UnderlyingCashflows!;
-        foreach (var name in new[] { "L1", "L2", "L3", "L4" })
-        {
-            level.Single().DealName.Should().Be(name);
-            level = level.Single().UnderlyingCashflows ?? new List<UnderlyingCashflowsDto>();
-        }
+    [Theory]
+    [InlineData(4)]
+    [InlineData(12)]
+    [InlineData(32)]
+    public void A_chain_passes_the_loans_through_every_level(int levels)
+    {
+        var response = Ok(Chain(levels));
+        PaysItsShareOfThePool(response.TrancheCashflows["PL0"], 1.0);
 
-        level.Should().BeEmpty();
+        response.UnderlyingCashflows!.Select(h => (h.Holder, h.DealName)).Should()
+            .Equal(Enumerable.Range(1, levels).Select(k => ($"L{k - 1}", $"L{k}")), "every holding, top down");
+        response.UnderlyingDeals!.Keys.Should().Equal(Enumerable.Range(1, levels).Select(k => $"L{k}"));
+        for (var k = 1; k <= levels; k++)
+            PaysItsShareOfThePool(response.UnderlyingDeals[$"L{k}"].TrancheCashflows[$"PL{k}"], 1.0);
     }
 
     [Fact]
-    public void A_chain_five_trusts_deep_is_refused()
+    public void A_chain_deeper_than_the_ceiling_is_refused_before_any_waterfall_runs()
     {
-        Refusal(Chain(5)).Should().Contain("deeper than 4 trusts");
+        Refusal(Chain(UnderlyingWaterfall.MaxDepth + 1)).Should()
+            .Contain($"L0 -> L1 -> L2").And.Contain($"-> L33 runs at least 33 trusts deep, more than the 32 the engine runs");
     }
 
     [Fact]
     public void A_chain_that_returns_to_a_deal_is_refused()
     {
-        Refusal(Chain(3, deals => deals[3].DealName = "L1")).Should().Contain("returns to L1");
+        Refusal(Chain(3, deals => deals[3].DealName = "L1")).Should().Contain("returns to L1 (L0 -> L1 -> L2 -> L1)");
+    }
+
+    /// <summary>
+    ///     A diamond: T's group 1 holds all of A's class and its group 2 all of B's; A holds 60% of C's class
+    ///     and B the other 40%; C is on the loans.
+    /// </summary>
+    private static WaterfallRequest Diamond(Action<DealDto>? editC = null)
+    {
+        var c = Trust("C");
+        editC?.Invoke(c);
+        var a = Holding(Trust("A", 0.6 * ChildPool), Holds(c, 0.6, "POOL"));
+        var b = Holding(Trust("B", 0.4 * ChildPool), Holds(c, 0.4, "POOL"));
+        var t = Holding(Trust("T", 0.6 * ChildPool), Holds(a));
+        AddGroup(t, "2", 0.4 * ChildPool, Holds(b));
+        return On(t);
+    }
+
+    [Fact]
+    public void A_diamond_runs_the_shared_deal_once_and_each_side_is_paid_its_share()
+    {
+        var response = Ok(Diamond());
+        PaysItsShareOfThePool(response.TrancheCashflows["PT"], 0.6);
+        PaysItsShareOfThePool(response.TrancheCashflows["PT_2"], 0.4);
+
+        response.UnderlyingCashflows!.Select(h => (h.Holder, h.GroupNum, h.DealName, h.Holdings.Single().Fraction)).Should()
+            .Equal(("T", "1", "A", 1.0), ("T", "2", "B", 1.0), ("A", "1", "C", 0.6), ("B", "1", "C", 0.4));
+        response.UnderlyingDeals!.Keys.Should().Equal(new[] { "A", "B", "C" }, "the deal both sides hold is run, and reported, once");
+        PaysItsShareOfThePool(response.UnderlyingDeals["C"].TrancheCashflows["PC"], 1.0);
+        PaysItsShareOfThePool(response.UnderlyingDeals["A"].TrancheCashflows["PA"], 0.6);
+        PaysItsShareOfThePool(response.UnderlyingDeals["B"].TrancheCashflows["PB"], 0.4);
+    }
+
+    /// <summary>The diamond with C stated once, in the request's underlyingDeals, and held by name on both sides.</summary>
+    private static WaterfallRequest DiamondByName(Action<WaterfallRequest>? edit = null)
+    {
+        var request = Diamond();
+        var sides = new[] { request.Deal.UnifiedWaterfall!.Underlying![0], request.Deal.UnifiedWaterfall.Groups![0].Underlying![0] };
+        var c = sides[0].Deal!.UnifiedWaterfall!.Underlying![0];
+        request.UnderlyingDeals = new List<UnderlyingDealDto> { new() { Deal = c.Deal, CollateralGroup = c.CollateralGroup } };
+        foreach (var side in sides)
+        {
+            var held = side.Deal!.UnifiedWaterfall!.Underlying![0];
+            side.Deal.UnifiedWaterfall.Underlying[0] = new UnderlyingDealDto { DealName = "C", Holdings = held.Holdings };
+        }
+
+        edit?.Invoke(request);
+        return request;
+    }
+
+    private static UnderlyingDealDto ASide(WaterfallRequest r) => r.Deal.UnifiedWaterfall!.Underlying![0].Deal!.UnifiedWaterfall!.Underlying![0];
+
+    [Fact]
+    public void A_deal_held_by_name_is_paid_exactly_as_one_stated_inline()
+    {
+        var inline = JsonSerializer.Serialize(Ok(Diamond()), ApiJson.Options);
+        JsonSerializer.Serialize(Ok(DiamondByName()), ApiJson.Options).Should().Be(inline);
+    }
+
+    [Fact]
+    public void A_holding_by_name_of_a_deal_underlyingDeals_does_not_state_is_refused()
+    {
+        Refusal(DiamondByName(r => ASide(r).DealName = "Q")).Should().Contain("Deal A: group 1 holds Q by name, which underlyingDeals does not state");
+    }
+
+    [Fact]
+    public void A_holding_by_name_that_restates_the_deals_collateral_group_is_refused()
+    {
+        Refusal(DiamondByName(r => ASide(r).CollateralGroup = "POOL")).Should().Contain("State those once, in its underlyingDeals entry");
+    }
+
+    [Fact]
+    public void A_holding_stating_both_a_deal_and_a_deal_name_is_refused()
+    {
+        Refusal(DiamondByName(r => ASide(r).Deal = Trust("C"))).Should().Contain("states both a deal and a dealName");
+    }
+
+    [Fact]
+    public void An_underlyingDeals_entry_no_group_holds_is_refused()
+    {
+        Refusal(DiamondByName(r => r.UnderlyingDeals!.Add(new UnderlyingDealDto { Deal = Trust("Q"), CollateralGroup = "QPOOL" })))
+            .Should().Contain("underlyingDeals states Q, which no group in its tree holds");
+    }
+
+    [Fact]
+    public void An_underlyingDeals_entry_stating_a_holding_or_stated_twice_is_refused()
+    {
+        Refusal(DiamondByName(r => r.UnderlyingDeals![0].Holdings.Add(new HoldingDto { Class = "PC", Fraction = 1 })))
+            .Should().Contain("underlyingDeals' entry C states a holding");
+        Refusal(DiamondByName(r => r.UnderlyingDeals!.Add(r.UnderlyingDeals[0]))).Should().Contain("underlyingDeals states C twice");
+    }
+
+    [Fact]
+    public void A_diamond_whose_shared_deal_returns_to_one_side_is_refused()
+    {
+        // C holds a deal named A: T -> A -> C -> A.
+        Refusal(Diamond(c => Holding(c, Holds(Trust("A"), tag: "POOL")))).Should()
+            .Contain("returns to A (T -> A -> C -> A)").And.Contain("A deal cannot hold itself");
+    }
+
+    [Fact]
+    public void A_diamond_whose_shared_deal_is_stated_differently_on_each_side_is_refused()
+    {
+        var request = Diamond();
+        var bSide = request.Deal.UnifiedWaterfall!.Groups![0].Underlying![0].Deal.UnifiedWaterfall!.Underlying![0];
+        bSide.Deal = Trust("C", 0.9 * ChildPool);
+        Refusal(request).Should().Contain("underlying C is held in two places and stated differently");
+    }
+
+    [Fact]
+    public void Two_deals_whose_loans_carry_the_same_group_are_refused()
+    {
+        var a = Holding(Trust("A"), Holds(Trust("C"), tag: "POOL"));
+        var t = Holding(Trust("T"), Holds(a));
+        AddGroup(t, "2", ChildPool, Holds(Trust("D"), tag: "POOL"));
+        Refusal(On(t)).Should().Contain("the collateral rows of group POOL are claimed by two different underlying deals (C and D)");
+    }
+
+    [Fact]
+    public void Rows_of_a_trust_further_down_carrying_one_of_a_deals_own_groups_are_refused()
+    {
+        // L0 has a group 2 of its own; L2's loans are tagged "2", which L1 would hand up through L0 as L0's group 2.
+        Refusal(Chain(2, deals =>
+            {
+                AddGroup(deals[0], "2", ChildPool, Holds(Trust("Z"), tag: "ZPOOL"));
+                deals[1].UnifiedWaterfall!.Underlying![0].CollateralGroup = "2";
+            }))
+            .Should().Contain("Deal L0: rows of a trust below it carry group 2, which is one of L0's own groups");
+    }
+
+    [Fact]
+    public void A_deal_held_shallow_and_deep_is_refused_where_its_deepest_path_passes_the_ceiling()
+    {
+        // T's group 1 holds X, on Y, on the loans (two trusts down). T's group 2 holds L1 -> ... -> L31 -> X:
+        // the same X, whose loans are then 33 trusts below T.
+        var x = Holding(Trust("X"), Holds(Trust("Y"), tag: "POOL"));
+        var chain = Enumerable.Range(1, 31).Select(k => Trust($"L{k}")).ToList();
+        for (var k = 0; k < chain.Count; k++)
+            Holding(chain[k], Holds(k + 1 < chain.Count ? chain[k + 1] : x));
+        var t = Holding(Trust("T"), Holds(x));
+        AddGroup(t, "2", ChildPool, Holds(chain[0]));
+        Refusal(On(t)).Should().Contain("-> L31 -> X runs at least 33 trusts deep");
+
+        // One trust shallower, the same tree runs: X (and Y below it) is run once for both paths.
+        chain[^2].UnifiedWaterfall!.Underlying![0] = Holds(x);
+        chain.RemoveAt(chain.Count - 1);
+        var response = Ok(On(t));
+        PaysItsShareOfThePool(response.TrancheCashflows["PT"], 1.0);
+        PaysItsShareOfThePool(response.TrancheCashflows["PT_2"], 1.0);
+        response.UnderlyingCashflows!.Where(h => h.DealName == "X").Select(h => h.Holder).Should().Equal("T", "L30");
+        response.UnderlyingDeals!.Keys.Should().HaveCount(32).And.OnlyHaveUniqueItems().And.Contain(new[] { "X", "Y" });
+    }
+
+    [Fact]
+    public void A_chain_at_the_ceiling_reads_and_writes_as_json_in_either_key_case()
+    {
+        var json = JsonSerializer.Serialize(Chain(UnderlyingWaterfall.MaxDepth), ApiJson.Options);
+        var snake = json.Replace("\"dealName\"", "\"deal_name\"").Replace("\"collateralGroup\"", "\"collateral_group\"");
+        var normalized = ApiJson.NormalizeKeys(snake);
+        normalized.Should().NotContain("deal_name", "a body nested this deep is still normalized, not passed over");
+        var request = JsonSerializer.Deserialize<WaterfallRequest>(normalized, ApiJson.Options)!;
+        var response = Ok(request);
+        JsonSerializer.Serialize(response, ApiJson.Options).Should().Contain("\"L32\":{\"trancheCashflows\"");
     }
 
     // ----------------------------------------------------------------------------------- refusals
@@ -646,7 +847,11 @@ public class UnderlyingWaterfallTests
     [Fact]
     public void A_current_balance_for_a_class_the_child_does_not_state_is_refused()
     {
-        Refusal(Request(r => G2(r).CurrentBalances!["XX"] = 1.0)).Should().Contain("class 'XX'");
+        Refusal(Request(r =>
+        {
+            foreach (var g in r.Deal.UnifiedWaterfall!.Groups!)
+                g.Underlying![0].CurrentBalances!["XX"] = 1.0;
+        })).Should().Contain("class 'XX'");
     }
 
     [Fact]
@@ -657,5 +862,40 @@ public class UnderlyingWaterfallTests
             var child = G2(r).Deal;
             child.UnifiedWaterfall!.Steps.RemoveAll(s => s.Type == "WRITEDOWN");
         })).Should().Contain("SYNTH_PARENT's underlying SYNTH_CHILD").And.Contain("WRITEDOWN");
+    }
+}
+
+/// <summary>A deep chain as a caller meets it on /api/waterfall: JSON text in snake_case, through the whole app.</summary>
+public class UnderlyingWaterfallHttpTests : IClassFixture<Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>>
+{
+    private readonly HttpClient _client;
+
+    public UnderlyingWaterfallHttpTests(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory)
+    {
+        _client = factory.CreateClient();
+    }
+
+    private async Task<(System.Net.HttpStatusCode Status, string Body)> Post(int levels)
+    {
+        var json = JsonSerializer.Serialize(UnderlyingWaterfallTests.Chain(levels), ApiJson.Options)
+            .Replace("\"dealName\"", "\"deal_name\"").Replace("\"collateralGroup\"", "\"collateral_group\"");
+        var response = await _client.PostAsync("/api/waterfall", new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_chain_at_the_ceiling_is_run()
+    {
+        var (status, body) = await Post(UnderlyingWaterfall.MaxDepth);
+        status.Should().Be(System.Net.HttpStatusCode.OK, body.Length > 2000 ? body[..2000] : body);
+        body.Should().Contain("\"L32\":{\"trancheCashflows\"");
+    }
+
+    [Fact]
+    public async Task A_chain_past_the_ceiling_is_refused_by_name_not_by_the_json_reader()
+    {
+        var (status, body) = await Post(UnderlyingWaterfall.MaxDepth + 1);
+        status.Should().Be(System.Net.HttpStatusCode.BadRequest);
+        body.Should().Contain("runs at least 33 trusts deep, more than the 32 the engine runs");
     }
 }

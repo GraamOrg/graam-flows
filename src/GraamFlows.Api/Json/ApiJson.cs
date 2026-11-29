@@ -13,6 +13,16 @@ public static class ApiJson
     /// <summary>The serializer options the API's controllers bind requests and write responses with.</summary>
     public static JsonSerializerOptions Options { get; } = Configure(new JsonSerializerOptions());
 
+    /// <summary>
+    ///     How deeply a request or response may nest. A deal whose groups hold other deals nests each
+    ///     trust inside its holder (deal -> unifiedWaterfall -> groups -> group -> underlying -> deal: six
+    ///     levels a trust), and the response nests each child's cashflows inside its holder's, so a chain
+    ///     the engine runs (<see cref="Transformers.UnderlyingWaterfall.MaxDepth" /> trusts) nests far past
+    ///     the serializer's default of 64. This leaves room for a chain deeper than the engine runs to be
+    ///     read, and refused by name, rather than fail to parse.
+    /// </summary>
+    public const int MaxDepth = 512;
+
     /// <summary>Apply the API's JSON settings to <paramref name="options" /> (used by Program.cs too).</summary>
     public static JsonSerializerOptions Configure(JsonSerializerOptions options)
     {
@@ -22,6 +32,7 @@ public static class ApiJson
         options.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
         // Allow Infinity/NaN values (can occur with CDR=0 edge cases)
         options.NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals;
+        options.MaxDepth = MaxDepth;
         return options;
     }
 
@@ -39,7 +50,7 @@ public static class ApiJson
             return json;
         try
         {
-            using var doc = JsonDocument.Parse(json);
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = MaxDepth });
             using var ms = new MemoryStream();
             using (var writer = new Utf8JsonWriter(ms))
             {
