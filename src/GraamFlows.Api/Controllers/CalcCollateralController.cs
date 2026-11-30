@@ -195,7 +195,10 @@ public class CalcCollateralController : ControllerBase
         if (marketRates.UsesAssumedRate)
             return new ConstantRateProvider(MarketRateResolver.AssumedFlatRate);
 
-        return new CurveRateProvider(projectionDate, marketRates.Curves);
+        // Only the curves supplied: a read of an index the request sent none for refuses the run,
+        // naming it, where it used to fall back to 0.
+        return new SuppliedCurvesRateProvider(
+            new CurveRateProvider(projectionDate, marketRates.Curves), marketRates.Curves.Keys);
     }
 
     /// <summary>
