@@ -97,6 +97,10 @@ namespace GraamFlows.RulesEngine
         public double sofr_30avg => _rateProvider.GetRate(MarketDataInstEnum.Sofr30Avg, _cfDate);
         public double sofr_90avg => _rateProvider.GetRate(MarketDataInstEnum.Sofr90Avg, _cfDate);
         public double sofr_180avg => _rateProvider.GetRate(MarketDataInstEnum.Sofr180Avg, _cfDate);
+        // Term SOFR of each tenor (graam-flows#178), for a coupon formula conditioned on it.
+        public double term_sofr_1m => _rateProvider.GetRate(MarketDataInstEnum.TermSofr1M, _cfDate);
+        public double term_sofr_3m => _rateProvider.GetRate(MarketDataInstEnum.TermSofr3M, _cfDate);
+        public double term_sofr_6m => _rateProvider.GetRate(MarketDataInstEnum.TermSofr6M, _cfDate);
 
         public void Reset(RulesResults rulesResults, List<TriggerValue> triggerResults, DynamicGroup dynGroup, PeriodCashflows periodCf, IEnumerable<DynamicClass> payRuleClass)
         {
