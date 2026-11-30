@@ -62,7 +62,10 @@ public abstract class BaseStructure : IWaterfall
     ///     none of them has a row this period (each paid off, so the notional pays nothing). The
     ///     notional falls as their balance does, from the share of it the notional began the period
     ///     at: one share for all of them, as the document states one percentage of their Trust
-    ///     Assets together. Each subgroup must be one the class's group's collateral states.
+    ///     Assets together. Or, when the class states <c>notionalWeights</c> for its subgroups ("71.43%
+    ///     of the Subgroup 9B and 82.14% of the Subgroup 9C Trust Assets"), at each subgroup's own
+    ///     share of its principal, as a notional on classes at weights is. Each subgroup must be one the
+    ///     class's group's collateral states.
     /// </summary>
     protected static (double Unscheduled, double Scheduled, double Loss)? SubgroupNotional(DynamicGroup dynGroup,
         IEnumerable<PeriodCashflows> periodCfs, DynamicClass notionalClass, IEnumerable<string> references,
@@ -78,6 +81,7 @@ public abstract class BaseStructure : IWaterfall
             return null;
         var stated = periodCf.StatedSubgroups;
         var present = new List<SubgroupPrincipal>();
+        var presentKeys = new List<string>();
         foreach (var key in keys)
         {
             if (stated == null || !stated.Contains(key))
@@ -86,11 +90,31 @@ public abstract class BaseStructure : IWaterfall
                     "the collateral does not state.");
             // Stated in the run but not this period: paid off, so it adds nothing.
             if (periodCf.Subgroups != null && periodCf.Subgroups.TryGetValue(key, out var sub))
+            {
                 present.Add(sub);
+                presentKeys.Add(key);
+            }
         }
 
         if (present.Count == 0)
             return null;
+        // At each subgroup's own share (notionalWeights, keyed by its reference): its principal at
+        // that share, with no share of the notional's begin balance (as PayNotionalClasses' weights).
+        var weights = notionalClass.DealStructure?.NotionalWeights;
+        if (weights != null && weights.Count > 0)
+        {
+            double wu = 0, ws = 0, wl = 0;
+            for (var i = 0; i < present.Count; i++)
+            {
+                var w = weights[SubgroupNotionalPrefix + presentKeys[i]];
+                wu += (present[i].Unscheduled + present[i].Recovery) * w;
+                ws += present[i].Scheduled * w;
+                wl += present[i].Loss * w;
+            }
+
+            return (wu, ws, wl);
+        }
+
         // Summed in the order stated, so one subgroup's is exactly its own row's.
         double begin = 0, unscheduled = 0, scheduled = 0, loss = 0;
         foreach (var sub in present)

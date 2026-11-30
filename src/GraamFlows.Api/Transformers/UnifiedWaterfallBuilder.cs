@@ -128,11 +128,15 @@ public static class UnifiedWaterfallBuilder
                 $"'{t.TrancheName}' states notionalWeights but is paid '{payFrom}', not on a notional " +
                 "it states.");
         var refs = (followed ?? "").Split(',').Select(r => r.Trim()).Where(r => r.Length > 0).ToList();
-        if (refs.FirstOrDefault(r => r.StartsWith("GROUP_", StringComparison.Ordinal) ||
+        // Subgroups' collateral may be weighted, each subgroup at its own share ("71.43% of the
+        // Subgroup 9B and 82.14% of the Subgroup 9C Trust Assets"); a group's collateral may not.
+        if (!refs.All(IsSubgroupReference) &&
+            refs.FirstOrDefault(r => r.StartsWith("GROUP_", StringComparison.Ordinal) ||
                                      r.StartsWith("SUBGROUP_", StringComparison.Ordinal)) is { } pool)
             throw new InvalidOperationException(
                 $"'{t.TrancheName}' states notionalWeights on '{pool}', a collateral reference: a notional " +
-                "on collateral follows it from the share it began the period at, and takes no weight.");
+                "on a group's collateral follows it from the share it began the period at, and takes no " +
+                "weight. Only subgroups' collateral takes a weight for each.");
         var missing = refs.Where(r => !t.NotionalWeights.ContainsKey(r)).ToList();
         if (missing.Count > 0)
             throw new InvalidOperationException(

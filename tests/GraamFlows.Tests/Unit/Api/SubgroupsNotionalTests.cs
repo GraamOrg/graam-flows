@@ -37,6 +37,18 @@ public class SubgroupsNotionalTests
 
     private static PayableStructureDto Seq(params string[] tranches) => new() { Type = "SEQ", Tranches = tranches.ToList() };
 
+    private static WaterfallRequest Weighted(Dictionary<string, double>? xyWeights, Dictionary<string, double>? mxWeights,
+        double xyBalance, double mxBalance)
+    {
+        var request = Request();
+        var byName = request.Deal.Tranches.ToDictionary(t => t.TrancheName);
+        byName["XY"].NotionalWeights = xyWeights;
+        byName["XY"].OriginalBalance = xyBalance;
+        byName["SG"].NotionalWeights = mxWeights;
+        byName["SG"].OriginalBalance = mxBalance;
+        return request;
+    }
+
     private static WaterfallRequest Request(string? mxNotional = "SUBGROUP_X,SUBGROUP_Y",
         string xyNotional = "SUBGROUP_X,SUBGROUP_Y", int? xPaysOffAt = null) => new()
     {
@@ -214,5 +226,35 @@ public class SubgroupsNotionalTests
         Refusal(Request(mxNotional: "SUBGROUP_X,SUBGROUP_X")).Should().Contain("names a subgroup twice");
         Refusal(Request(mxNotional: "SUBGROUP_X,SUBGROUP_Z")).Should().Contain("follows subgroup Z, which the collateral does not state");
         Refusal(Request(xyNotional: "SUBGROUP_Y,SUBGROUP_Z")).Should().Contain("follows subgroup Z, which the collateral does not state");
+    }
+
+    [Fact]
+    public void A_notional_at_a_different_share_of_each_subgroup_falls_at_each_share()
+    {
+        // "60% of the Subgroup X and 80% of the Subgroup Y Trust Assets" (GNMA 2025-152's HS shape:
+        // 71.43% of 9B and 82.14% of 9C), for a notional class and an exchange IO alike.
+        var weights = new Dictionary<string, double> { ["SUBGROUP_X"] = 0.6, ["SUBGROUP_Y"] = 0.8 };
+        var request = Weighted(weights, new Dictionary<string, double>(weights), 0.6 * X + 0.8 * Y, 0.6 * X + 0.8 * Y);
+        var cf = Ok(request);
+        var x = SubgroupBalances(request, "X");
+        var y = SubgroupBalances(request, "Y");
+        for (var i = 0; i < 60; i++)
+        {
+            var want = 0.6 * x[i] + 0.8 * y[i];
+            cf["XY"][i].Balance.Should().BeApproximately(want, 0.01, $"period {i + 1}");
+            cf["SG"][i].Balance.Should().BeApproximately(want, 0.01, $"period {i + 1}");
+        }
+
+        cf["XY"].Sum(c => c.ScheduledPrincipal + c.UnscheduledPrincipal).Should().BeApproximately(0, 1.0);
+    }
+
+    [Fact]
+    public void Subgroup_weights_that_miss_a_subgroup_or_name_another_are_refused()
+    {
+        Refusal(Weighted(new Dictionary<string, double> { ["SUBGROUP_X"] = 0.6 }, null, 0.6 * X, 0.6 * (X + Y)))
+            .Should().Contain("with none for SUBGROUP_Y");
+        Refusal(Weighted(new Dictionary<string, double> { ["SUBGROUP_X"] = 0.6, ["SUBGROUP_Y"] = 0.8, ["SUBGROUP_W"] = 1.0 },
+                null, 0.6 * X + 0.8 * Y, 0.6 * (X + Y)))
+            .Should().Contain("does not name");
     }
 }
