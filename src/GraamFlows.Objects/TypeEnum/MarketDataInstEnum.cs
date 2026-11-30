@@ -24,7 +24,15 @@ public enum MarketDataInstEnum
     Sofr30Avg,
     Sofr90Avg,
     Sofr180Avg,
-    SofrIndex
+    SofrIndex,
+
+    // Forward-looking Term SOFR rates of a stated tenor (graam-flows#178). A term rate is set in
+    // advance for its tenor; the SOFR averages above are compounded in arrears. They are
+    // different rates, so a Term SOFR floater has its own member rather than riding an average.
+    // Appended, so every existing member keeps its ordinal.
+    TermSofr1M,
+    TermSofr3M,
+    TermSofr6M
 }
 
 public enum MarketDataTypeEnum

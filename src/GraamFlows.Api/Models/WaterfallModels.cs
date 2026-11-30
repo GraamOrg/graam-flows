@@ -456,7 +456,7 @@ public class TrancheDto
     public string CouponType { get; set; } = "Fixed"; // Fixed, Floating, TrancheWac, None, ResidualInterest
     public double? FixedCoupon { get; set; }
     public double? FloaterSpread { get; set; }
-    public string? FloaterIndex { get; set; } // Libor1M, Sofr30Avg, etc.
+    public string? FloaterIndex { get; set; } // Libor1M, Sofr30Avg, TermSofr1M, etc.
     /// <summary>
     /// A Floating coupon's multiplier on its index: the coupon is
     /// <c>FloaterSpread + index × ResetSlope</c>, then held within <see cref="Floor"/> and

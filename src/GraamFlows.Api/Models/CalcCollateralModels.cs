@@ -153,7 +153,7 @@ public class AssetDto
     public int InitialAdjustmentPeriod { get; set; }
     public int AdjustmentPeriod { get; set; }
     public double InitialRate { get; set; }
-    public string? IndexName { get; set; } // Libor1M, Sofr30Avg, etc.
+    public string? IndexName { get; set; } // Libor1M, Sofr30Avg, TermSofr1M, etc.
     public double IndexMargin { get; set; }
     public double? LifeAdjustmentCap { get; set; }
     public double? LifeAdjustmentFloor { get; set; }
