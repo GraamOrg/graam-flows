@@ -840,6 +840,8 @@ public class WaterfallController : ControllerBase
     ///     Build the rate provider from the already-resolved curves. A request that supplied no
     ///     curves at all prices on the legacy flat rate, unchanged; a request that supplied curves
     ///     and landed none never reaches here — <see cref="Execute"/> rejects it (graam-flows#102).
+    ///     A request that supplied some curves prices on those only: a read of any other index is
+    ///     refused (<see cref="SuppliedCurvesRateProvider" />).
     ///
     ///     The index-to-field mapping lives on <see cref="MarketData"/> itself. The copy that used
     ///     to live here had no case for nine of the nineteen swap tenors and no <c>default</c>, so
@@ -863,7 +865,9 @@ public class WaterfallController : ControllerBase
             marketData.SetValueForIndex(inst, spotPoint[1]);
         }
 
-        return new ConstantRateProvider(marketData);
+        // Only the curves supplied: a read of an index the request sent none for refuses the run,
+        // naming it, where it used to price at 0.0 under a 200.
+        return new SuppliedCurvesRateProvider(new ConstantRateProvider(marketData), marketRates.Curves.Keys);
     }
 
     /// <param name="settleDate">
