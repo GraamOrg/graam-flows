@@ -257,4 +257,16 @@ public class SubgroupsNotionalTests
                 null, 0.6 * X + 0.8 * Y, 0.6 * (X + Y)))
             .Should().Contain("does not name");
     }
+
+    [Fact]
+    public void The_api_keeps_a_weight_keyed_by_a_subgroup_as_sent()
+    {
+        // The API rewrites every snake_case key to camelCase before binding; a notionalWeights key is
+        // a name (a class, or "SUBGROUP_9B"), so it is kept. Rewritten, it arrived as "SUBGROUP9B".
+        var body = "{\"deal\":{\"tranches\":[{\"tranche_name\":\"HS\",\"notional_weights\":" +
+                   "{\"SUBGROUP_9B\":0.7142857,\"SUBGROUP_9C\":0.8214283,\"M_1\":1.0}}]}}";
+        var normalized = GraamFlows.Api.Json.ApiJson.NormalizeKeys(body, GraamFlows.Api.Json.ApiJson.NameKeyedFields);
+        normalized.Should().Contain("\"trancheName\"").And.Contain("\"notionalWeights\"");
+        normalized.Should().Contain("\"SUBGROUP_9B\"").And.Contain("\"SUBGROUP_9C\"").And.Contain("\"M_1\"");
+    }
 }
