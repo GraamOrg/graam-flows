@@ -615,6 +615,84 @@ public class UnderlyingWaterfallTests
         })).Should().Contain("do not pay a fixed number of months after the collateral they distribute");
     }
 
+    // ------------------------------------------------------------------------------- penalties
+
+    /// <summary>A penalty on the child's pool in the months after its lockout: 400, 800, ... a month.</summary>
+    private static double ChildPenalty(int i) => i is >= 24 and < 60 ? 400.0 * (i - 23) : 0.0;
+
+    /// <summary>
+    ///     The request with prepayment penalties on the child's pool, paid by the child 100% to its IO (the
+    ///     class group 3 holds half of), and by group 3 100% to SI. Group 2 holds BC, which is paid none.
+    /// </summary>
+    private static WaterfallRequest Penalized(bool penalties = true) => Request(r =>
+    {
+        foreach (var c in r.CollateralCashflows.Where(c => c.GroupNum == ChildRows))
+            c.PrepaymentPenalty = penalties ? ChildPenalty(c.Period - 1) : 0.0;
+        var child = G2(r).Deal!;
+        child.UnifiedWaterfall!.ExecutionOrder = new List<string>(Order);
+        child.UnifiedWaterfall.ExecutionOrder.Insert(1, "PREPAYMENT_PENALTY");
+        child.UnifiedWaterfall.Steps!.Add(new WaterfallStepDto
+            { Type = "PREPAYMENT_PENALTY", Shares = new() { new() { Tranche = "IO", Pct = 100 } } });
+        var uw = r.Deal.UnifiedWaterfall!;
+        uw.ExecutionOrder = new List<string>(ParentOrder);
+        uw.ExecutionOrder.Insert(1, "PREPAYMENT_PENALTY");
+        uw.Groups!.Single(g => g.GroupNum == "3").Steps!.Add(new WaterfallStepDto
+            { Type = "PREPAYMENT_PENALTY", Shares = new() { new() { Tranche = "SI", Pct = 100 } } });
+    });
+
+    [Fact]
+    public void A_held_class_paid_penalties_passes_them_up_once_as_penalties_not_as_interest()
+    {
+        // The child pays its IO each penalty as interest (reported apart, in PrepaymentPenalty). The
+        // group holding half of it collects half of the penalty as a penalty, once: its collateral's
+        // interest, which sets its net WAC, is the IO's interest less it.
+        var response = Ok(Penalized());
+        var io = response.UnderlyingDeals!["SYNTH_CHILD"].TrancheCashflows["IO"];
+        var minted = response.UnderlyingCashflows!.Single(u => u.GroupNum == "3").GroupCollateral;
+        var si = response.TrancheCashflows["SI"];
+        var reference = ChildReference();
+        io.Sum(c => c.PrepaymentPenalty).Should().BeGreaterThan(100_000, "the fixture pays the IO penalties");
+        for (var i = 0; i < reference.Count; i++)
+        {
+            var label = $"period {i + 1}";
+            io[i].PrepaymentPenalty.Should().BeApproximately(ChildPenalty(i), Tol, label);
+            minted[i].PrepaymentPenalty.Should().BeApproximately(IoHeld * ChildPenalty(i), Tol, label);
+            minted[i].Interest.Should().BeApproximately(IoHeld * reference[i].IoInterest, Tol, label);
+            si[i].PrepaymentPenalty.Should().BeApproximately(IoHeld * ChildPenalty(i), Tol, label);
+            (si[i].Interest - si[i].PrepaymentPenalty).Should().BeApproximately(IoHeld * reference[i].IoInterest, Tol, label);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Every_period_each_group_pays_out_exactly_the_cash_its_held_classes_paid_up(bool penalties)
+    {
+        // Total cash, penalties included: what the parent's classes of a group are paid (it has no
+        // residual of its own) is the held fraction of everything the held classes were paid.
+        var response = Ok(Penalized(penalties));
+        var child = response.UnderlyingDeals!["SYNTH_CHILD"].TrancheCashflows;
+        var cf = response.TrancheCashflows;
+        static double Cash(TrancheCashflowDto c) => c.Interest + c.ScheduledPrincipal + c.UnscheduledPrincipal;
+        var groups = new (string[] Classes, string Held, double Fraction)[]
+            { (new[] { "VK", "VL", "ZC" }, "BC", 1.0), (new[] { "SI" }, "IO", IoHeld) };
+        foreach (var (classes, held, fraction) in groups)
+        {
+            var total = 0.0;
+            for (var i = 0; i < child[held].Count && child[held][i].BeginBalance > 0; i++)
+            {
+                var up = fraction * Cash(child[held][i]);
+                classes.Sum(n => Cash(cf[n][i])).Should().BeApproximately(up, Tol, $"{held}, period {i + 1}");
+                total += up;
+            }
+
+            total.Should().BeGreaterThan(0);
+        }
+
+        // The case with penalties has some to conserve.
+        (child["IO"].Sum(c => c.PrepaymentPenalty) > 0).Should().Be(penalties);
+    }
+
     // ------------------------------------------------------------------------------------- trees
 
     /// <summary>A pass-through trust: one class, P{name}, bearing its group's rate.</summary>

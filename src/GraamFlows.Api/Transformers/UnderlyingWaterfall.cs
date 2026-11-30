@@ -576,8 +576,9 @@ public static class UnderlyingWaterfall
 
     /// <summary>
     ///     One group's collateral rows from the classes it holds: each period, the held fraction of each
-    ///     class's scheduled and unscheduled principal, interest (as interest and net interest), begin
-    ///     and end balance, and prepayment penalties, summed over the group's holdings. An interest-only
+    ///     class's scheduled and unscheduled principal, interest (as interest and net interest, net of the
+    ///     penalties the class was paid as interest), begin and end balance, and prepayment penalties,
+    ///     summed over the group's holdings. An interest-only
     ///     class is held for its interest on a notional: its rows carry the notional as the balance and
     ///     no principal. A period is a month of the child's collateral; the rate is the period's interest
     ///     over its begin balance.
@@ -640,7 +641,9 @@ public static class UnderlyingWaterfall
                 var f = h.Fraction;
                 row.BeginBalance += f * c.BeginBalance;
                 row.Balance += f * c.Balance;
-                row.Interest += f * c.Interest;
+                // A class's penalty share is paid it as interest and reported apart (PayPrepaymentPenaltyStep):
+                // the group collects it once, as its penalty, never as interest that would set its net WAC.
+                row.Interest += f * (c.Interest - c.PrepaymentPenalty);
                 row.PrepaymentPenalty += f * c.PrepaymentPenalty;
                 if (!io)
                 {
