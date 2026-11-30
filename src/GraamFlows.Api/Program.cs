@@ -65,7 +65,9 @@ app.Use(async (context, next) =>
         // Only rewrite if the body contains underscores (fast path: skip if already camelCase)
         if (body.Contains('_'))
         {
-            var named = context.Request.Path.StartsWithSegments("/api/revolving") ? RevolvingNamedFields : null;
+            var named = context.Request.Path.StartsWithSegments("/api/revolving")
+                ? RevolvingNamedFields
+                : ApiJson.NameKeyedFields;
             var normalized = ApiJson.NormalizeKeys(body, named);
             var bytes = Encoding.UTF8.GetBytes(normalized);
             context.Request.Body = new MemoryStream(bytes);

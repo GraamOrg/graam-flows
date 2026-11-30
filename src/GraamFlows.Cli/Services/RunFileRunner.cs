@@ -74,7 +74,7 @@ public sealed class RunFileRunner
     /// <summary>Bind a body as the API does: snake_case keys rewritten, then the API's serializer options.</summary>
     public static T Bind<T>(JsonObject body)
     {
-        var json = ApiJson.NormalizeKeys(body.ToJsonString());
+        var json = ApiJson.NormalizeKeys(body.ToJsonString(), ApiJson.NameKeyedFields);
         return JsonSerializer.Deserialize<T>(json, ApiJson.Options)
                ?? throw new InvalidOperationException($"The {typeof(T).Name} body is empty.");
     }

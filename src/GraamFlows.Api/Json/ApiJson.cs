@@ -37,6 +37,14 @@ public static class ApiJson
     }
 
     /// <summary>
+    ///     The fields of a deal whose own keys are names, not field names, so the key rewrite below
+    ///     leaves them as sent: a tranche's <c>notionalWeights</c> is keyed by the classes or the
+    ///     subgroups ("SUBGROUP_9B") its notional follows. Rewritten, "SUBGROUP_9B" arrived as
+    ///     "SUBGROUP9B" and the weights were refused as missing.
+    /// </summary>
+    public static readonly IReadOnlySet<string> NameKeyedFields = new HashSet<string> { "notionalWeights" };
+
+    /// <summary>
     ///     Recursively converts all JSON object keys from snake_case to camelCase, as the API does to
     ///     every POST body before binding it. Values (strings, dates, enum values) are left untouched.
     ///     A body that does not parse is returned unchanged.
