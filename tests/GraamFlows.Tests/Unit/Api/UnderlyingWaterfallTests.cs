@@ -506,6 +506,115 @@ public class UnderlyingWaterfallTests
         JsonSerializer.Serialize(response, ApiJson.Options).Should().NotContain("underlying");
     }
 
+    // ------------------------------------------------------------- a child paying the month after its collateral
+
+    /// <summary>
+    ///     The hand-test request with every collateral row dated the month before the distribution it funds,
+    ///     as a pool projected from the month before the first pay date is: each deal's classes pay the
+    ///     month after the collateral month they distribute. The child's last distribution falls a month
+    ///     after its last collateral row.
+    /// </summary>
+    private static WaterfallRequest Lagged(Action<WaterfallRequest>? edit = null) => Request(r =>
+    {
+        r.ProjectionDate = r.ProjectionDate.AddMonths(-1);
+        foreach (var row in r.CollateralCashflows)
+            row.CashflowDate = row.CashflowDate.AddMonths(-1);
+        edit?.Invoke(r);
+    });
+
+    [Fact]
+    public void A_child_paying_the_month_after_its_collateral_is_held_by_the_collateral_month_each_payment_distributes()
+    {
+        var request = Lagged();
+        var lastCollateral = request.CollateralCashflows.Where(c => c.GroupNum == ChildRows).Max(c => c.CashflowDate);
+        var response = Ok(request);
+        var bc = response.UnderlyingDeals!["SYNTH_CHILD"].TrancheCashflows["BC"];
+        bc[0].CashflowDate.Should().Be(ChildFirstPay);
+        bc[^1].CashflowDate.Should().Be(lastCollateral.AddMonths(1), "the child's last distribution is a month after its last collateral row");
+
+        // The child against the hand reference, and the parent's group 2 on it.
+        var child = ChildReference();
+        for (var i = 0; i < child.Count; i++)
+        {
+            var label = $"child period {i + 1}";
+            bc[i].BeginBalance.Should().BeApproximately(child[i].BcBegin, Tol, label);
+            bc[i].Balance.Should().BeApproximately(child[i].BcEnd, Tol, label);
+            (bc[i].ScheduledPrincipal + bc[i].UnscheduledPrincipal).Should().BeApproximately(child[i].BcPrincipal, Tol, label);
+            bc[i].Interest.Should().BeApproximately(child[i].BcInterest, Tol, label);
+        }
+
+        var cf = response.TrancheCashflows;
+        var parent = ParentReference();
+        parent.Count.Should().BeGreaterThan(100);
+        for (var i = 0; i < parent.Count; i++)
+        {
+            var label = $"parent period {i + 1}";
+            cf["VK"][i].Balance.Should().BeApproximately(parent[i].VK, Tol, label);
+            cf["VL"][i].Balance.Should().BeApproximately(parent[i].VL, Tol, label);
+            cf["ZC"][i].Balance.Should().BeApproximately(parent[i].ZC, Tol, label);
+            cf["VK"][i].Interest.Should().BeApproximately(parent[i].VkInterest, Tol, label);
+            cf["VL"][i].Interest.Should().BeApproximately(parent[i].VlInterest, Tol, label);
+            (cf["VK"][i].CashflowDate.Year, cf["VK"][i].CashflowDate.Month).Should()
+                .Be((bc[i].CashflowDate.Year, bc[i].CashflowDate.Month), $"{label}: the parent pays in the month the child pays");
+        }
+
+        // Group 2's rows are the child's distributions, each dated as the collateral month it distributes,
+        // and they carry every dollar of BC, its last distribution's included.
+        var g2 = response.UnderlyingCashflows!.Single(u => u.GroupNum == "2").GroupCollateral;
+        for (var i = 0; i < g2.Count; i++)
+        {
+            g2[i].CashflowDate.Should().Be(bc[i].CashflowDate.AddMonths(-1), $"row {i + 1}");
+            (g2[i].ScheduledPrincipal + g2[i].UnscheduledPrincipal).Should()
+                .BeApproximately(bc[i].ScheduledPrincipal + bc[i].UnscheduledPrincipal, Tol, $"row {i + 1}");
+            g2[i].Interest.Should().BeApproximately(bc[i].Interest, Tol, $"row {i + 1}");
+        }
+
+        g2.Sum(r => r.ScheduledPrincipal + r.UnscheduledPrincipal).Should()
+            .BeApproximately(bc.Sum(c => c.ScheduledPrincipal + c.UnscheduledPrincipal), Tol);
+    }
+
+    [Fact]
+    public void A_child_paying_the_month_after_its_collateral_pays_every_class_as_one_paying_in_the_same_month()
+    {
+        // The same deals on the same cash: only the collateral's dates move (and the projection date with
+        // them, from which the summaries' WALs are measured), so every class is paid exactly as before, on
+        // the same pay dates. The rows a group was paid from carry the collateral's dates.
+        var same = Ok(Request());
+        var lagged = Ok(Lagged());
+        JsonSerializer.Serialize(lagged.TrancheCashflows, ApiJson.Options)
+            .Should().Be(JsonSerializer.Serialize(same.TrancheCashflows, ApiJson.Options));
+        JsonSerializer.Serialize(lagged.UnderlyingDeals!["SYNTH_CHILD"].TrancheCashflows, ApiJson.Options)
+            .Should().Be(JsonSerializer.Serialize(same.UnderlyingDeals!["SYNTH_CHILD"].TrancheCashflows, ApiJson.Options));
+        foreach (var (l, s) in lagged.UnderlyingCashflows!.Zip(same.UnderlyingCashflows!))
+            l.GroupCollateral.Select(r => r.CashflowDate).Should().Equal(s.GroupCollateral.Select(r => r.CashflowDate.AddMonths(-1)));
+    }
+
+    [Fact]
+    public void A_lagged_child_is_paid_exactly_as_if_its_groups_rows_had_been_posted_to_the_parent()
+    {
+        var nested = Ok(Lagged());
+        var posted = Ok(Lagged(r =>
+        {
+            r.CollateralCashflows = r.CollateralCashflows.Where(c => c.GroupNum == "1")
+                .Concat(nested.UnderlyingCashflows!.Single(u => u.GroupNum == "2").GroupCollateral)
+                .Concat(nested.UnderlyingCashflows!.Single(u => u.GroupNum == "3").GroupCollateral).ToList();
+            foreach (var g in r.Deal.UnifiedWaterfall!.Groups!)
+                g.Underlying = null;
+        }));
+        JsonSerializer.Serialize(posted.TrancheCashflows, ApiJson.Options)
+            .Should().Be(JsonSerializer.Serialize(nested.TrancheCashflows, ApiJson.Options));
+    }
+
+    [Fact]
+    public void A_child_paying_other_than_monthly_is_refused()
+    {
+        Refusal(Request(r =>
+        {
+            foreach (var t in G2(r).Deal!.Tranches) // the one child both groups hold
+                t.PayFrequency = 3;
+        })).Should().Contain("do not pay a fixed number of months after the collateral they distribute");
+    }
+
     // ------------------------------------------------------------------------------------- trees
 
     /// <summary>A pass-through trust: one class, P{name}, bearing its group's rate.</summary>
