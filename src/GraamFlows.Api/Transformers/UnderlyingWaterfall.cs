@@ -415,6 +415,7 @@ public static class UnderlyingWaterfall
                 throw new InvalidOperationException(
                     $"Deal {deal.DealName}'s underlying {run.Name} distributes collateral on more than one date in " +
                     $"{dup.Key.Year}-{dup.Key.Month:00}. A child's class cashflows are passed up month by month.");
+            run.CollateralMonthOf = Distributions(deal.DealName, run.Name, run.Months, response);
             run.Response = response;
         }
 
@@ -515,6 +516,43 @@ public static class UnderlyingWaterfall
         }
     }
 
+    /// <summary>
+    ///     Which collateral month each of the child's distributions pays: its i-th distribution month is
+    ///     its i-th collateral month. A child's classes pay on its pay dates, which may fall a month or more
+    ///     after the collateral month they distribute: by default the engine moves the i-th collateral month
+    ///     before the first pay date onto the i-th pay date, so a pool projected from the month before the
+    ///     first distribution pays each month's collections the month after. The lag is read from the run:
+    ///     its first distribution month less its first collateral month, which must hold for every
+    ///     distribution. The parent's own groups follow the same convention, so a group's row for collateral
+    ///     month m carries the child's distribution of m, and the parent pays it when the child does.
+    /// </summary>
+    private static Dictionary<(int, int), (int, int)> Distributions(string dealName, string childName,
+        List<DateTime> collateral, WaterfallResponse response)
+    {
+        static int Index((int Year, int Month) k) => k.Year * 12 + k.Month - 1;
+        var months = collateral.Select(d => (d.Year, d.Month)).ToList();
+        var pays = response.TrancheCashflows.Values.SelectMany(c => c)
+            .Select(c => (c.CashflowDate.Year, c.CashflowDate.Month)).Distinct().OrderBy(k => k).ToList();
+        var where = $"Deal {dealName}'s underlying {childName}";
+        if (pays.Count > months.Count)
+            throw new InvalidOperationException(
+                $"{where} pays its classes in {pays.Count} months, more than the {months.Count} months of collateral it " +
+                "distributes: a child's class cashflows are passed up month by month, one collateral month each.");
+        var map = new Dictionary<(int, int), (int, int)>();
+        for (var i = 0; i < pays.Count; i++)
+        {
+            if (Index(pays[i]) - Index(months[i]) != Index(pays[0]) - Index(months[0]))
+                throw new InvalidOperationException(
+                    $"{where} distributes collateral month {months[0].Year}-{months[0].Month:00} in " +
+                    $"{pays[0].Year}-{pays[0].Month:00}, but collateral month {months[i].Year}-{months[i].Month:00} in " +
+                    $"{pays[i].Year}-{pays[i].Month:00}: its classes do not pay a fixed number of months after the collateral " +
+                    "they distribute (a child paying other than monthly), which is not modelled yet.");
+            map[pays[i]] = months[i];
+        }
+
+        return map;
+    }
+
     /// <summary>The child classes' current balances, as factors on their original balances.</summary>
     private static Dictionary<string, FactorEntry>? Factors(UnderlyingDealDto u, Dictionary<string, TrancheDto> trancheByName,
         string where)
@@ -553,24 +591,19 @@ public static class UnderlyingWaterfall
             var where = $"Deal {dealName}: group {groupNum}'s underlying {p.Run.Name} class {h.Class}";
             if (!p.Run.Response!.TrancheCashflows.TryGetValue(h.Class, out var cfs))
                 throw new InvalidOperationException($"{where}: the child's waterfall returned no cashflows for it.");
+            // Keyed by the collateral month each payment distributes.
             var byMonth = new Dictionary<(int, int), TrancheCashflowDto>();
             foreach (var c in cfs)
-                if (!byMonth.TryAdd((c.CashflowDate.Year, c.CashflowDate.Month), c))
+                if (!byMonth.TryAdd(p.Run.CollateralMonthOf[(c.CashflowDate.Year, c.CashflowDate.Month)], c))
                     throw new InvalidOperationException(
                         $"{where} pays more than once in {c.CashflowDate:yyyy-MM}. A child's class cashflows are passed up month by month.");
-            var months = p.Run.Months.Select(d => (d.Year, d.Month)).ToHashSet();
-            var stray = byMonth.Keys.FirstOrDefault(k => !months.Contains(k));
-            if (byMonth.Keys.Any(k => !months.Contains(k)))
-                throw new InvalidOperationException(
-                    $"{where} pays in {stray.Item1}-{stray.Item2:00}, a month with no collateral row of the child's: " +
-                    "the child pays on a schedule apart from its collateral's, which is not modelled yet.");
             if (byMonth.Count > 0)
             {
                 var last = byMonth.Keys.Max();
                 var gap = p.Run.Months.Select(d => (d.Year, d.Month)).FirstOrDefault(k => k.CompareTo(last) < 0 && !byMonth.ContainsKey(k));
                 if (gap != default)
                     throw new InvalidOperationException(
-                        $"{where} has no cashflow in {gap.Item1}-{gap.Item2:00}, a month its collateral pays: its payments " +
+                        $"{where} has no cashflow distributing collateral month {gap.Item1}-{gap.Item2:00}: its payments " +
                         "do not line up with the child's collateral month by month.");
             }
 
@@ -668,5 +701,8 @@ public static class UnderlyingWaterfall
 
         /// <summary>The dates of the child's own collateral rows: one a month.</summary>
         public List<DateTime> Months { get; set; } = new();
+
+        /// <summary>The month each of the child's distributions pays -> the collateral month it distributes.</summary>
+        public Dictionary<(int, int), (int, int)> CollateralMonthOf { get; set; } = new();
     }
 }
