@@ -806,17 +806,37 @@ public class WaterfallController : ControllerBase
                 ModificationLoss = dto.ModificationLoss,
                 PrepaymentPenalty = dto.PrepaymentPenalty
             };
+            if (dto.Notional == true)
+            {
+                if (string.IsNullOrEmpty(dto.Subgroup))
+                    throw new InvalidOperationException(
+                        $"Group {dto.GroupNum}'s collateral row of {dto.CashflowDate:yyyy-MM-dd} is a notional and states no " +
+                        "subgroup: a held notional is a subgroup of its group.");
+                if (dto.ScheduledPrincipal != 0 || dto.UnscheduledPrincipal != 0 || dto.RecoveryPrincipal != 0)
+                    throw new InvalidOperationException(
+                        $"Group {dto.GroupNum}'s subgroup {dto.Subgroup} row of {dto.CashflowDate:yyyy-MM-dd} is a notional " +
+                        "and states principal: a notional pays none.");
+            }
+
             if (!string.IsNullOrEmpty(dto.Subgroup))
                 cf.Subgroups = new Dictionary<string, SubgroupPrincipal>
                 {
-                    [dto.Subgroup] = new()
-                    {
-                        Scheduled = dto.ScheduledPrincipal,
-                        Unscheduled = dto.UnscheduledPrincipal,
-                        Recovery = dto.RecoveryPrincipal,
-                        BeginBalance = dto.BeginBalance,
-                        Loss = dto.CollateralLoss
-                    }
+                    [dto.Subgroup] = dto.Notional == true
+                        // Held interest-only classes: the subgroup's balance is their notional, and it falls by
+                        // what the notional falls by, which is no principal paid.
+                        ? new SubgroupPrincipal
+                        {
+                            BeginBalance = dto.BeginBalance, Unscheduled = Math.Max(0, dto.BeginBalance - dto.Balance),
+                            Notional = true
+                        }
+                        : new SubgroupPrincipal
+                        {
+                            Scheduled = dto.ScheduledPrincipal,
+                            Unscheduled = dto.UnscheduledPrincipal,
+                            Recovery = dto.RecoveryPrincipal,
+                            BeginBalance = dto.BeginBalance,
+                            Loss = dto.CollateralLoss
+                        }
                 };
             periodCashflows.Add(cf);
         }

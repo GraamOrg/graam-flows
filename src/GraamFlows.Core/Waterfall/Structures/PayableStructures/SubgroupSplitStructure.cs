@@ -64,6 +64,12 @@ public class SubgroupSplitStructure : SplitStructure
         if (unstated.Count > 0)
             throw new InvalidOperationException(
                 $"A SUBGROUP_SPLIT names subgroup {string.Join(", ", unstated)}, which the collateral does not state.");
+        var notional = _weights.SelectMany(w => w.Keys).Distinct()
+            .Where(s => subgroups.TryGetValue(s, out var p) && p.Notional).ToList();
+        if (notional.Count > 0)
+            throw new InvalidOperationException(
+                $"A SUBGROUP_SPLIT names subgroup {string.Join(", ", notional)}, which is interest-only classes held: " +
+                "it pays no principal to split.");
         double Amount(SubgroupPrincipal p)
         {
             return kind switch

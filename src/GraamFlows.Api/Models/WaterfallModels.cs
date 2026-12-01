@@ -1086,6 +1086,16 @@ public class UnderlyingDealDto
 
     /// <summary>The child classes the group holds, each with the fraction of it held.</summary>
     public List<HoldingDto> Holdings { get; set; } = new();
+
+    /// <summary>
+    ///     The subgroup of the holding group these certificates are, in a group of pools and Underlying Certificates
+    ///     (Subgroup 6A pools, Subgroup 6B Underlying Certificates). The rows minted from the held classes carry it
+    ///     (<see cref="PeriodCashflowDto.Subgroup" />), so a notional on SUBGROUP_6B or a SUBGROUP_SPLIT naming it reads
+    ///     them. The group's own rows then each state their subgroup. Stated on the holding, never on an
+    ///     <see cref="WaterfallRequest.UnderlyingDeals" /> entry.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Subgroup { get; set; }
 }
 
 /// <summary>A class of a child deal a group holds, and the fraction of it.</summary>
@@ -1114,6 +1124,10 @@ public class UnderlyingCashflowsDto
 
     /// <summary>The holder's group that holds the child's classes.</summary>
     public string GroupNum { get; set; } = "";
+
+    /// <summary>The subgroup of the holder's group the held classes are, when the holding states one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Subgroup { get; set; }
 
     public string DealName { get; set; } = "";
 
