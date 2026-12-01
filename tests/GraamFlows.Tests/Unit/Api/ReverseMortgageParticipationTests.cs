@@ -138,6 +138,25 @@ public class ReverseMortgageParticipationTests
     }
 
     [Fact]
+    public void The_first_years_cap_is_a_fixed_dollar_amount_and_does_not_grow_with_the_loan()
+    {
+        // Exhibit A's Initial Available Line of Credit is "the aggregate of the lines of credit available to
+        // borrowers ... during the first twelve month disbursement period": a dollar cap. A line aged 3 drawing
+        // about $100 a month against a $500 cap draws exactly $500 over its first year, never the cap grown at
+        // the loan's rate (the available line grows; this does not).
+        var annual = 1 - Math.Pow(1 - 100.0 / 1_000_000, 12);
+        var line = Line(l => { l.Age = 3; l.AvailableLineOfCredit = 100_000; l.InitialAvailableLineOfCredit = 500; });
+        var rows = Rows(Request(Assumptions(draw: annual * 100), line));
+
+        // Ages 4 through 12 are the first nine months; the cap is reached in the fifth and holds.
+        var firstYear = rows.Take(9).Select(r => r.ReverseMortgage!.UnscheduledDraws).ToList();
+        firstYear.Sum().Should().BeApproximately(500, 1e-9);
+        firstYear.Take(4).Should().OnlyContain(d => Math.Abs(d - 100) < 1e-6);
+        firstYear.Skip(5).Should().OnlyContain(d => d < 1e-9, "the cap is spent and does not grow back");
+        rows[9].ReverseMortgage!.UnscheduledDraws.Should().BeApproximately(100, 1e-6, "age 13 is past the first year");
+    }
+
+    [Fact]
     public void The_buyout_pays_the_whole_participation_in_the_month_the_loan_first_reaches_the_threshold()
     {
         // 97.0% of the claim amount, growing at 6.5% a year: 97.5% after one month, 98.05% after two.

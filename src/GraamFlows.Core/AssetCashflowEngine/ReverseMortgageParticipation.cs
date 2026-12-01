@@ -273,8 +273,11 @@ public static class ReverseMortgageProjection
             _loan += _loan * loanGrowth;
             var interest = _participation * (rate - _line.ServicingFeeMargin / 100.0) / 12;
             _participation += interest;
+            // The available line grows as the principal limit does (24 CFR 206.3). The Initial Available
+            // Line of Credit does not: it is a dollar amount, "the aggregate of the lines of credit available
+            // to borrowers ... during the first twelve month disbursement period" (Exhibit A), drawn down
+            // and scaled by terminations only.
             _lineOfCredit *= 1 + loanGrowth;
-            if (_initialLine is { } left) _initialLine = left * (1 + loanGrowth);
 
             // Terminations at month end: the same fraction of every balance of the line.
             var cpr = a.TerminationSpeedPct / 100.0 * ByAge(a.TerminationCprByAge, age) / 100.0;
