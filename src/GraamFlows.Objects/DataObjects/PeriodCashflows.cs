@@ -232,6 +232,12 @@ public class PeriodCashflows
     /// </summary>
     public double InterestWithheld { get; set; }
 
+    /// <summary>
+    ///     The interest an accreting asset (a reverse mortgage participation) accrued and added to its
+    ///     balance in the period; it is in no cash field. Null for any other collateral.
+    /// </summary>
+    public double? AccruedInterest { get; set; }
+
     public PeriodCashflows Clone()
     {
         var clone = new PeriodCashflows(CashflowDate, ScheduledPrincipal, Balance, UnscheduledPrincipal, Interest,
@@ -250,6 +256,7 @@ public class PeriodCashflows
         clone.FeeBasis = FeeBasis;
         clone.PeriodYears30360 = PeriodYears30360;
         clone.InterestWithheld = InterestWithheld;
+        clone.AccruedInterest = AccruedInterest;
         clone.ReinvestedRecoveryPrincipal = ReinvestedRecoveryPrincipal;
         clone.PendingLiquidationChange = PendingLiquidationChange;
         clone.PendingLiquidationBalance = PendingLiquidationBalance;
@@ -267,6 +274,8 @@ public class PeriodCashflows
         ScheduledPrincipal += periodCf.ScheduledPrincipal;
         UnscheduledPrincipal += periodCf.UnscheduledPrincipal;
         Interest += periodCf.Interest;
+        if (AccruedInterest != null || periodCf.AccruedInterest != null)
+            AccruedInterest = (AccruedInterest ?? 0) + (periodCf.AccruedInterest ?? 0);
         NetInterest += periodCf.NetInterest;
         RecoveryPrincipal += periodCf.RecoveryPrincipal;
         ForbearanceRecovery += periodCf.ForbearanceRecovery;

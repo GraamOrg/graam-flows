@@ -188,6 +188,12 @@ public interface IDeal : IPayRuleAssemblyStore
     IReadOnlyList<DeferrableNoteConfig> DeferrableNotes { get; }
 
     /// <summary>
+    /// Collateral groups paid as accreting pass-throughs — see <see cref="AccretingPassThroughConfig" />.
+    /// Empty: none.
+    /// </summary>
+    IReadOnlyList<AccretingPassThroughConfig> AccretingPassThroughs { get; }
+
+    /// <summary>
     /// Controls interleaving of INTEREST and PRINCIPAL steps.
     /// Standard: all interest then all principal. InterestFirst/PrincipalFirst: lockstep by seniority.
     /// </summary>

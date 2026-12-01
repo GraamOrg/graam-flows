@@ -1,3 +1,4 @@
+using GraamFlows.Objects.DataObjects;
 using GraamFlows.Api.Models;
 
 namespace GraamFlows.Api.Transformers;
@@ -383,7 +384,11 @@ public static class UnifiedWaterfallBuilder
     private const string MainGroup = "1";
 
     /// <summary>The step types a group of <see cref="UnifiedWaterfallDto.Groups" /> may state.</summary>
-    private static readonly string[] GroupStepTypes = { "INTEREST", "PRINCIPAL", "WRITEDOWN", "ACCRUAL", "PREPAYMENT_PENALTY" };
+    private static readonly string[] GroupStepTypes =
+        { "INTEREST", "PRINCIPAL", "WRITEDOWN", "ACCRUAL", "PREPAYMENT_PENALTY", AccretingPassThrough };
+
+    /// <summary>The step a group paid as an accreting pass-through states (graam-flows#208).</summary>
+    public const string AccretingPassThrough = "ACCRETING_PASS_THROUGH";
 
     /// <summary>
     ///     Every group's steps, group "1" (the waterfall's own <see cref="UnifiedWaterfallDto.Steps" />)
@@ -491,6 +496,11 @@ public static class UnifiedWaterfallBuilder
         foreach (var share in step.Shares ?? new List<PrepaymentPenaltyShareDto>())
             if (!string.IsNullOrWhiteSpace(share.Tranche))
                 yield return share.Tranche!;
+        foreach (var name in step.PrincipalClasses ?? new List<string>())
+            if (!string.IsNullOrWhiteSpace(name))
+                yield return name;
+        if (!string.IsNullOrWhiteSpace(step.IoClass))
+            yield return step.IoClass!;
     }
 
     /// <summary>
@@ -641,6 +651,83 @@ public static class UnifiedWaterfallBuilder
     /// <summary>
     ///     Generates PayRule DTOs from a unified waterfall definition
     /// </summary>
+    /// <summary>
+    ///     Refuse an ACCRETING_PASS_THROUGH the engine cannot run as stated: beside any other step, twice,
+    ///     with no principal-bearing class, a class named twice, an order other than PRO_RATA, or an IO with
+    ///     no Deferred Interest Amount at closing stated (it is never defaulted).
+    /// </summary>
+    private static void ValidateAccretingPassThrough(List<WaterfallStepDto> steps, string dealName)
+    {
+        var others = steps.Where(s => !s.Type.Equals(AccretingPassThrough, StringComparison.OrdinalIgnoreCase))
+            .Select(s => s.Type.ToUpperInvariant()).Distinct().ToList();
+        if (others.Count > 0)
+            throw new InvalidOperationException(
+                $"Deal {dealName}: an {AccretingPassThrough} step pays its group's interest and principal itself; " +
+                $"the group also states {string.Join(", ", others)}, which would run beside it. State it alone.");
+        if (steps.Count > 1)
+            throw new InvalidOperationException($"Deal {dealName}: {AccretingPassThrough} is stated twice in one group.");
+        var step = steps[0];
+        var classes = (step.PrincipalClasses ?? new List<string>()).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+        if (classes.Count == 0)
+            throw new InvalidOperationException(
+                $"Deal {dealName}: {AccretingPassThrough} names no principal-bearing class (principalClasses).");
+        var named = classes.Concat(string.IsNullOrWhiteSpace(step.IoClass) ? Array.Empty<string>() : new[] { step.IoClass! });
+        var twice = named.GroupBy(n => n, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        if (twice.Count > 0)
+            throw new InvalidOperationException(
+                $"Deal {dealName}: {AccretingPassThrough} names {string.Join(", ", twice)} more than once.");
+        var order = step.PrincipalOrder?.Trim().ToUpperInvariant();
+        if (order != null && order != "PRO_RATA")
+            throw new InvalidOperationException(
+                $"Deal {dealName}: {AccretingPassThrough} states principalOrder '{step.PrincipalOrder}'. Only PRO_RATA " +
+                "is modelled: no offering document read yet pays its principal-bearing classes otherwise.");
+        if (!string.IsNullOrWhiteSpace(step.IoClass) && step.IoDeferredInterestAtClosing == null)
+            throw new InvalidOperationException(
+                $"Deal {dealName}: {AccretingPassThrough} names the IO {step.IoClass} but states no " +
+                "ioDeferredInterestAtClosing (0 for a new group): it is the document's, never defaulted.");
+        if (string.IsNullOrWhiteSpace(step.IoClass) && step.IoDeferredInterestAtClosing != null)
+            throw new InvalidOperationException(
+                $"Deal {dealName}: {AccretingPassThrough} states ioDeferredInterestAtClosing but names no IO.");
+        if (step.IoDeferredInterestAtClosing is { } dia && (!double.IsFinite(dia) || dia < 0))
+            throw new InvalidOperationException(
+                $"Deal {dealName}: {AccretingPassThrough}'s ioDeferredInterestAtClosing must be at least 0, not {dia}.");
+    }
+
+    /// <summary>
+    ///     The groups paid as accreting pass-throughs, as the engine runs them. Each class it names is one of
+    ///     the deal's; only the ComposableStructure engine runs them.
+    /// </summary>
+    public static List<AccretingPassThroughConfig> AccretingPassThroughs(
+        UnifiedWaterfallDto waterfall, IEnumerable<string> trancheNames, string dealName, bool composable)
+    {
+        var names = trancheNames.ToHashSet(StringComparer.Ordinal);
+        var configs = new List<AccretingPassThroughConfig>();
+        foreach (var g in GroupSteps(waterfall))
+        {
+            var step = g.Steps.FirstOrDefault(s => s.Type.Equals(AccretingPassThrough, StringComparison.OrdinalIgnoreCase));
+            if (step == null)
+                continue;
+            if (!composable)
+                throw new InvalidOperationException(
+                    $"Deal {dealName}: {AccretingPassThrough} is run by the ComposableStructure engine only: state " +
+                    "an executionOrder or waterfallType \"ComposableStructure\".");
+            var unknown = StepClasses(step).Where(n => !names.Contains(n)).Distinct().ToList();
+            if (unknown.Count > 0)
+                throw new InvalidOperationException(
+                    $"Deal {dealName}: {AccretingPassThrough} in group {g.GroupNum} names {string.Join(", ", unknown)}, " +
+                    "which the deal has no class for.");
+            configs.Add(new AccretingPassThroughConfig
+            {
+                GroupNum = g.GroupNum,
+                PrincipalClasses = step.PrincipalClasses!.Where(n => !string.IsNullOrWhiteSpace(n)).ToList(),
+                IoClass = string.IsNullOrWhiteSpace(step.IoClass) ? null : step.IoClass,
+                IoDeferredInterestAtClosing = step.IoDeferredInterestAtClosing ?? 0,
+            });
+        }
+
+        return configs;
+    }
+
     public static List<PayRuleDto> BuildPayRules(UnifiedWaterfallDto waterfall, string groupName = "GROUP_1")
     {
         var rules = new List<PayRuleDto>();
@@ -787,6 +874,10 @@ public static class UnifiedWaterfallBuilder
 
                 case "PREPAYMENT_PENALTY":
                     rules.Add(BuildPrepaymentPenaltyRule(step, groupName, ref priority));
+                    break;
+
+                case AccretingPassThrough:
+                    // Run by the engine on the group's period (AccretingPassThroughConfig), not by pay rules.
                     break;
 
                 case "ACCRUAL":
@@ -1209,6 +1300,14 @@ public static class UnifiedWaterfallBuilder
     public static void ValidateSteps(UnifiedWaterfallDto waterfall, string dealName)
     {
         var stepTypes = waterfall.Steps.Select(s => s.Type.ToUpperInvariant()).ToHashSet();
+
+        // An accreting pass-through is the group's whole waterfall: it pays the group's interest and
+        // principal itself, so no other step may run beside it.
+        if (stepTypes.Contains(AccretingPassThrough))
+        {
+            ValidateAccretingPassThrough(waterfall.Steps, dealName);
+            return;
+        }
 
         if (!stepTypes.Contains("INTEREST"))
             throw new InvalidOperationException(

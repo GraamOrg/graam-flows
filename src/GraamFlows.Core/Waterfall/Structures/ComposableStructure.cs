@@ -101,6 +101,12 @@ public class ComposableStructure : BaseStructure
         var thirty360 = new Thirty360Us();
         var lastCollateralDate = periodCashflows.Count > 0 ? periodCashflows.Max(pc => pc.CashflowDate) : DateTime.MinValue;
 
+        // Groups paid as accreting pass-throughs (graam-flows#208), and each one's IO Deferred Interest Amount.
+        var passThroughs = (deal.AccretingPassThroughs ?? Array.Empty<AccretingPassThroughConfig>())
+            .ToDictionary(c => c.GroupNum, StringComparer.Ordinal);
+        var passThroughDia = new Dictionary<string, double>(StringComparer.Ordinal);
+        var passThroughOriginal = new Dictionary<string, double>(StringComparer.Ordinal);
+
         ValidateLossStepCollateral(deal, periodCashflows);
         ValidateStatedGroupCollateral(deal, periodCashflows);
         PoolGroupInterest(deal, periodCashflows);
@@ -271,6 +277,19 @@ public class ComposableStructure : BaseStructure
                     if (cashflowsBeforeFirstPay[periodCf.GroupNum].Count > 0)
                         periodOpening = cashflowsBeforeFirstPay[periodCf.GroupNum][0].BeginBalance;
                     cashflowsBeforeFirstPay.Remove(periodCf.GroupNum);
+                }
+
+                // A group paid as an accreting pass-through is paid by that step alone (validated: it states
+                // no other), on this Distribution Date's collateral, then closes the period as any group.
+                if (passThroughs.TryGetValue(periodCf.GroupNum, out var passThrough))
+                {
+                    AccretingPassThroughPeriod.Run(deal, dynGroup, passThrough, adjPeriodCf, rateProvider,
+                        passThroughDia, passThroughOriginal,
+                        pcf => formulaExecutor.Reset(null, new List<TriggerValue>(), dynGroup, pcf, dynGroup.DynamicClasses));
+                    dynGroup.Advance(adjPeriodCf.CashflowDate);
+                    periodCf.EffectiveWac = adjPeriodCf.EffectiveWac;
+                    periodCfList.Add(adjPeriodCf);
+                    continue;
                 }
 
                 // The Fee Basis Amount at the beginning of the Collection Period. When a period

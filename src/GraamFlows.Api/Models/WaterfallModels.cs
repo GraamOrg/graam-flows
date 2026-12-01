@@ -1145,9 +1145,22 @@ public class UnderlyingDealCashflowsDto
 public class WaterfallStepDto
 {
     /// <summary>
-    ///     Step type: INTEREST, PRINCIPAL, WRITEDOWN, EXCESS
+    ///     Step type: INTEREST, PRINCIPAL, WRITEDOWN, EXCESS, ... or ACCRETING_PASS_THROUGH, a group paid as
+    ///     an accreting pass-through (graam-flows#208; <see cref="PrincipalClasses" />, <see cref="IoClass" />).
     /// </summary>
     public string Type { get; set; } = "";
+
+    /// <summary>ACCRETING_PASS_THROUGH: the principal-bearing classes it pays.</summary>
+    public List<string>? PrincipalClasses { get; set; }
+
+    /// <summary>ACCRETING_PASS_THROUGH: how its principal is shared among them. PRO_RATA (the default).</summary>
+    public string? PrincipalOrder { get; set; }
+
+    /// <summary>ACCRETING_PASS_THROUGH: the interest-only class whose notional is the group's collateral balance.</summary>
+    public string? IoClass { get; set; }
+
+    /// <summary>ACCRETING_PASS_THROUGH: the IO's Deferred Interest Amount at closing; stated whenever an IO is.</summary>
+    public double? IoDeferredInterestAtClosing { get; set; }
 
     /// <summary>
     ///     Payable structure for INTEREST, WRITEDOWN, EXCESS steps
