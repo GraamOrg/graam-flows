@@ -510,6 +510,17 @@ public class TrancheDto
     public Dictionary<string, double>? NotionalWeights { get; set; }
 
     /// <summary>
+    ///     A notional on a dollar band of the one group's or subgroup's collateral its
+    ///     <see cref="NotionalReference" /> names ("GROUP_2", "SUBGROUP_5A"), in dollars of that collateral's
+    ///     balance: "the first $X" of a balance B is {from: B - X, to: B}, "the last $X" {from: 0, to: X}, "the
+    ///     second $X" after a first $Y {from: B - Y - X, to: B - Y}. After each period the notional is its weight
+    ///     (<see cref="NotionalWeights" />, "9.9777776% of the first $49,554,562.13 of the Group 2 Trust Assets";
+    ///     1 when none is stated) times clamp(balance - from, 0, to - from), so it is paid down as the
+    ///     collateral's balance falls through the band. Its original balance must be weight × (to - from).
+    /// </summary>
+    public NotionalSliceDto? NotionalSlice { get; set; }
+
+    /// <summary>
     ///     How the class is paid, in the engine's own terms: "Sequential" (on its own balance),
     ///     "Notional" (on a notional that follows the classes or collateral groups named in
     ///     <see cref="NotionalReference" />, comma-separated, e.g. "A1,A2" or "GROUP_1"),
@@ -617,12 +628,24 @@ public class DealStructureDto
     /// <summary>The share of each reference a notional follows (<see cref="TrancheDto.NotionalWeights" />).</summary>
     public Dictionary<string, double>? NotionalWeights { get; set; }
 
+    /// <summary>The band of collateral a notional follows (<see cref="TrancheDto.NotionalSlice" />).</summary>
+    public NotionalSliceDto? NotionalSlice { get; set; }
+
     /// <summary>
     ///     An interest-only EXCHANGE class's notional, when the document states it apart from its
     ///     components: the classes it follows, comma-separated (the tranche's
     ///     <see cref="TrancheDto.NotionalReference" />). Its interest is still its components'.
     /// </summary>
     public string? NotionalReference { get; set; }
+}
+
+/// <summary>A dollar band of a collateral balance (<see cref="TrancheDto.NotionalSlice" />).</summary>
+public class NotionalSliceDto
+{
+    public double From { get; set; }
+    public double To { get; set; }
+
+    public NotionalSlice ToSlice() => new(From, To);
 }
 
 public class TriggerDto

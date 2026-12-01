@@ -81,6 +81,8 @@ public static class UnifiedWaterfallBuilder
                 ? ExchangeNotional(t, byName, PoolReferences(waterfall))
                 : null;
             var weights = NotionalWeightsOf(t, payFrom, payFrom == "Exchange" ? exchangeNotional : exchangableTranche);
+            var slice = NotionalSliceOf(t, payFrom, payFrom == "Exchange" ? exchangeNotional : exchangableTranche,
+                PoolReferences(waterfall));
             return new DealStructureDto
             {
                 ClassGroupName = t.TrancheName,
@@ -92,6 +94,7 @@ public static class UnifiedWaterfallBuilder
                 GroupNum = groupNum,
                 ExchangableTranche = exchangableTranche,
                 NotionalWeights = weights,
+                NotionalSlice = slice,
                 NotionalReference = exchangeNotional
             };
         }).ToList();
@@ -148,6 +151,39 @@ public static class UnifiedWaterfallBuilder
         return new Dictionary<string, double>(t.NotionalWeights);
     }
 
+    /// <summary>
+    ///     The band of collateral a notional class follows (<see cref="TrancheDto.NotionalSlice" />), checked, or
+    ///     null when it states none. Refused: a band on a class not paid on a notional it states; on anything but
+    ///     one group's or one subgroup's collateral (classes, several references); one that is not a band of a
+    ///     balance (a bound below 0, or a top not above its bottom); and an original balance other than its weight
+    ///     times the band's width, to the cent.
+    /// </summary>
+    private static NotionalSliceDto? NotionalSliceOf(TrancheDto t, string payFrom, string? followed,
+        IReadOnlyCollection<string> poolReferences)
+    {
+        if (t.NotionalSlice is not { } slice)
+            return null;
+        if (payFrom != "Notional" && !(payFrom == "Exchange" && followed != null))
+            throw new InvalidOperationException(
+                $"'{t.TrancheName}' states a notionalSlice but is paid '{payFrom}', not on a notional it states.");
+        var refs = (followed ?? "").Split(',').Select(r => r.Trim()).Where(r => r.Length > 0).ToList();
+        if (refs.Count != 1 || !(IsSubgroupReference(refs[0]) || poolReferences.Contains(refs[0])))
+            throw new InvalidOperationException(
+                $"'{t.TrancheName}' states a notionalSlice on '{followed}': a band is of one group's or one " +
+                "subgroup's collateral (\"GROUP_2\", \"SUBGROUP_5A\"), named alone.");
+        if (!double.IsFinite(slice.From) || !double.IsFinite(slice.To) || slice.From < 0 || slice.To <= slice.From)
+            throw new InvalidOperationException(
+                $"'{t.TrancheName}' states a notionalSlice from {slice.From} to {slice.To}: a band of a balance runs " +
+                "from 0 or more up to a larger amount.");
+        var weight = t.NotionalWeights?.GetValueOrDefault(refs[0]) ?? 1.0;
+        if (Math.Abs(t.OriginalBalance - weight * (slice.To - slice.From)) > 0.01)
+            throw new InvalidOperationException(
+                $"'{t.TrancheName}' has an original balance of {t.OriginalBalance:N2}, not its notionalSlice's " +
+                $"{weight * (slice.To - slice.From):N2} ({weight:G} of the band from {slice.From:N2} to " +
+                $"{slice.To:N2}).");
+        return slice;
+    }
+
     /// <summary>A notional reference to a subgroup's collateral: "SUBGROUP_1B".</summary>
     private static bool IsSubgroupReference(string reference) =>
         reference.StartsWith("SUBGROUP_", StringComparison.Ordinal) && reference.Length > 9;
@@ -198,6 +234,10 @@ public static class UnifiedWaterfallBuilder
             return null;
         if (WeightedCollateralReferences(t, refs, byName, poolReferences) is { } weighted)
             return weighted;
+        // A band of one group's collateral ("the first $X of the Group 2 Trust Assets"): that group alone,
+        // checked by NotionalSliceOf.
+        if (t.NotionalSlice != null && refs.Count == 1 && poolReferences.Contains(refs[0]))
+            return refs[0];
         // On subgroups' collateral (a Ginnie Mae MX class's "100% of the Subgroup 6B and 6C Trust
         // Assets"): it falls as their balance does (BaseStructure.SubgroupNotional). Subgroups only,
         // each once; that its group's collateral states each is checked when the run reads its rows.
