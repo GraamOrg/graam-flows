@@ -46,10 +46,26 @@ public abstract class BasePayable : IPayable
         return Leafs().Sum(leaf => leaf.BeginBalance(cfDate));
     }
 
+    /// <summary>
+    ///     What the payable can still be paid: its classes' balances. A composite holding a leg at a fixed
+    ///     balance below it (<see cref="SinglePlannedAmortizationClass" />: "to C, until the Class Principal
+    ///     Balance of C is reduced to $4,500,000") takes its room from its children instead, each net of
+    ///     its hold, so a parent offering it principal never offers the held part (graam-harmony#6682).
+    ///     Summing the leaves counted the held balance as room: a SEQ whose last step is held took more
+    ///     than it could pay and sent the excess past its SPLIT's other leg.
+    /// </summary>
     public virtual double CurrentBalance(DateTime cfDate)
     {
-        return Leafs().Sum(leaf => leaf.CurrentBalance(cfDate));
+        return HoldsALeg
+            ? GetChildren().Sum(child => child.CurrentBalance(cfDate))
+            : Leafs().Sum(leaf => leaf.CurrentBalance(cfDate));
     }
+
+    private bool? _holdsALeg;
+
+    /// <summary>Whether a leg held at a fixed balance (SPAC) is among this composite's descendants.</summary>
+    internal bool HoldsALeg => _holdsALeg ??= !IsLeaf && GetChildren().Any(child =>
+        child is SinglePlannedAmortizationClass || child is BasePayable { HoldsALeg: true });
 
     public virtual double WritedownCapacity(DateTime cfDate)
     {
