@@ -120,10 +120,10 @@ public static class UnderlyingWaterfall
                     "An entry of underlyingDeals states no deal, or a deal with no name or no classes. Each entry is a " +
                     "whole deal, with its collateral group(s) and current balances.");
             var name = e.Deal.DealName;
-            if (e.DealName != null || e.Holdings is { Count: > 0 })
+            if (e.DealName != null || e.Holdings is { Count: > 0 } || e.Subgroup != null)
                 throw new InvalidOperationException(
-                    $"underlyingDeals' entry {name} states a holding (dealName or holdings). An entry states the deal; a " +
-                    "group holds it with { dealName, holdings } in its underlying.");
+                    $"underlyingDeals' entry {name} states a holding (dealName, holdings or subgroup). An entry states the " +
+                    "deal; a group holds it with { dealName, holdings, subgroup } in its underlying.");
             if (!library.TryAdd(name, new Entry(e, Key(e))))
                 throw new InvalidOperationException($"underlyingDeals states {name} twice. State each deal once.");
         }
@@ -359,7 +359,9 @@ public static class UnderlyingWaterfall
 
             if (!level.Contains(run))
                 level.Add(run);
-            plans.Add(new Plan(groupNum, u, run));
+            if (block.Subgroup != null && string.IsNullOrWhiteSpace(block.Subgroup))
+                throw new InvalidOperationException($"{where} states an empty subgroup.");
+            plans.Add(new Plan(groupNum, u, run, block.Subgroup));
         }
 
         // Run each child not yet run, on its own rows (its groups renumbered as the child states them)
@@ -424,15 +426,25 @@ public static class UnderlyingWaterfall
         // classes' cash is added to its own row's.
         var claimed = new HashSet<string>(level.SelectMany(r => r.Rows), StringComparer.Ordinal);
         var collateral = request.CollateralCashflows.Where(r => !claimed.Contains(r.GroupNum)).ToList();
-        foreach (var group in plans.GroupBy(p => p.GroupNum))
+        foreach (var byGroup in plans.GroupBy(p => p.GroupNum))
+            if (byGroup.Select(p => p.Subgroup == null).Distinct().Count() > 1)
+                throw new InvalidOperationException(
+                    $"Deal {deal.DealName}: group {byGroup.Key}'s underlying deals state a subgroup for some holdings " +
+                    "and not others. A group whose underlying certificates are a subgroup of it states one for each.");
+        foreach (var group in plans.GroupBy(p => (p.GroupNum, p.Subgroup)))
         {
-            var (minted, io) = Mint(deal.DealName, group.Key, group.ToList());
-            AddToGroup(collateral, deal.DealName, group.Key, minted, io);
+            var (groupNum, subgroup) = group.Key;
+            var (minted, io) = Mint(deal.DealName, groupNum, group.ToList());
+            if (subgroup == null)
+                AddToGroup(collateral, deal.DealName, groupNum, minted, io);
+            else
+                AddAsSubgroup(collateral, deal.DealName, groupNum, subgroup, minted, io);
             foreach (var p in group)
                 all.Holdings.Add((tree.Chain.Count, new UnderlyingCashflowsDto
                 {
                     Holder = deal.DealName,
                     GroupNum = p.GroupNum,
+                    Subgroup = p.Subgroup,
                     DealName = p.Run.Name,
                     CollateralGroups = new Dictionary<string, string>(p.Run.RowGroups, StringComparer.Ordinal),
                     Holdings = p.Underlying.Holdings.Select(h => new HoldingDto { Class = h.Class, Fraction = h.Fraction }).ToList(),
@@ -454,6 +466,35 @@ public static class UnderlyingWaterfall
             }
 
         return new Resolved(collateral, holdings, deals);
+    }
+
+    /// <summary>
+    ///     Put a group's minted rows into the collateral as its subgroup <paramref name="subgroup" /> (a mixed Trust
+    ///     Asset Group: Subgroup 6A Ginnie Mae certificates, Subgroup 6B Underlying Certificates). Each row carries the
+    ///     subgroup, beside the group's own rows of its other subgroups rather than summed into them: the group's rows
+    ///     of a month are merged as any group's stated by subgroup, each subgroup's principal kept, so a notional on
+    ///     SUBGROUP_6B or a SUBGROUP_SPLIT naming it reads it. The group's own rows must each state their subgroup,
+    ///     none of them this one.
+    /// </summary>
+    private static void AddAsSubgroup(List<PeriodCashflowDto> collateral, string dealName, string groupNum,
+        string subgroup, List<PeriodCashflowDto> minted, bool io)
+    {
+        var own = collateral.Where(r => r.GroupNum == groupNum).ToList();
+        if (own.Any(r => string.IsNullOrEmpty(r.Subgroup)))
+            throw new InvalidOperationException(
+                $"Deal {dealName}: group {groupNum}'s underlying certificates are its subgroup {subgroup}, and rows of its " +
+                "own state no subgroup. State the subgroup of each of the group's own rows.");
+        if (own.Any(r => r.Subgroup == subgroup))
+            throw new InvalidOperationException(
+                $"Deal {dealName}: group {groupNum}'s underlying certificates are its subgroup {subgroup}, which rows of " +
+                "its own state too. A subgroup is the certificates' or loans', not both.");
+        if (io && own.Count > 0)
+            throw new InvalidOperationException(
+                $"Deal {dealName}: group {groupNum} has loans of its own and holds interest-only classes of its underlying " +
+                "deals. Its collateral balance would add a notional to its loans' balance; this is not modelled yet.");
+        foreach (var m in minted)
+            m.Subgroup = subgroup;
+        collateral.AddRange(minted);
     }
 
     /// <summary>
@@ -674,7 +715,8 @@ public static class UnderlyingWaterfall
         JsonSerializer.Deserialize<PeriodCashflowDto>(JsonSerializer.Serialize(r, ApiJson.Options), ApiJson.Options)!;
 
 
-    private sealed record Plan(string GroupNum, UnderlyingDealDto Underlying, ChildRun Run);
+    /// <summary>A group's holding of a child, and the subgroup of the group it is, when it states one.</summary>
+    private sealed record Plan(string GroupNum, UnderlyingDealDto Underlying, ChildRun Run, string? Subgroup);
 
     internal sealed class ChildRun
     {

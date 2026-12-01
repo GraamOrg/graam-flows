@@ -879,6 +879,131 @@ public class UnderlyingWaterfallTests
             .Should().Contain("underlyingDeals states Q, which no group in its tree holds");
     }
 
+    // ------------------------------------------------- a mixed group: pools and Underlying Certificates as subgroups
+
+    private const double Pool2A = 20_000_000;
+
+    /// <summary>
+    ///     The parent's group 2 as a mixed Trust Asset Group: its own pool as Subgroup 2A (rows stated with their
+    ///     subgroup) and 100% of the child's BC as Subgroup 2B (the holding states its subgroup). Class PA is paid
+    ///     first, then VK, VL, ZC; SB is an interest-only class on Subgroup 2B's balance ("100% of the Subgroup 2B
+    ///     Trust Assets").
+    /// </summary>
+    private static WaterfallRequest MixedBySubgroup(Action<WaterfallRequest>? edit = null) => Request(r =>
+    {
+        r.CollateralCashflows.AddRange(GroupOneCollateral().Select(row =>
+        {
+            var k = Pool2A / Pool1;
+            return new PeriodCashflowDto
+            {
+                Period = row.Period, CashflowDate = row.CashflowDate, GroupNum = "2", Subgroup = "2A",
+                BeginBalance = row.BeginBalance * k, Balance = row.Balance * k, ScheduledPrincipal = row.ScheduledPrincipal * k,
+                UnscheduledPrincipal = row.UnscheduledPrincipal * k, Interest = row.Interest * k,
+                NetInterest = row.NetInterest * k, Wac = row.Wac, NetWac = row.NetWac
+            };
+        }));
+        r.Deal.Tranches.Add(Class("PA", Pool2A, ParentFirstPay, 4.0, order: 6));
+        var sb = Class("SB", Bc, ParentFirstPay, 0.5, "IO", order: 7);
+        sb.PayFrom = "Notional";
+        sb.NotionalReference = "SUBGROUP_2B";
+        r.Deal.Tranches.Add(sb);
+        var g2 = r.Deal.UnifiedWaterfall!.Groups!.Single(g => g.GroupNum == "2");
+        var stack = new[] { "PA", "VK", "VL", "ZC" };
+        g2.Steps = Steps(stack.Append("SB").ToArray(), stack, "ZC", stack);
+        g2.Underlying![0].Subgroup = "2B";
+        edit?.Invoke(r);
+    });
+
+    [Fact]
+    public void A_holding_stating_a_subgroup_mints_its_rows_as_that_subgroup_of_the_group()
+    {
+        var r = Ok(MixedBySubgroup());
+        var held = r.UnderlyingCashflows!.Single(u => u.GroupNum == "2");
+        held.Subgroup.Should().Be("2B");
+        held.GroupCollateral.Should().OnlyContain(row => row.GroupNum == "2" && row.Subgroup == "2B");
+
+        // SB's notional is Subgroup 2B's balance: the held BC, not the group's pools and certificates together.
+        var sb = r.TrancheCashflows["SB"];
+        var byDate = held.GroupCollateral.ToDictionary(row => (row.CashflowDate.Year, row.CashflowDate.Month));
+        var compared = 0;
+        foreach (var c in sb.Where(c => byDate.ContainsKey((c.CashflowDate.Year, c.CashflowDate.Month))))
+        {
+            var bc = byDate[(c.CashflowDate.Year, c.CashflowDate.Month)];
+            c.Balance.Should().BeApproximately(bc.Balance, 1e-4, $"{c.CashflowDate:yyyy-MM}");
+            compared++;
+        }
+
+        compared.Should().BeGreaterThan(100);
+    }
+
+    [Fact]
+    public void A_mixed_group_is_paid_exactly_as_if_its_subgroup_rows_had_been_posted_to_it()
+    {
+        // Nested: the certificates minted as Subgroup 2B. Posted: the same rows stated by hand beside 2A's.
+        var nested = Ok(MixedBySubgroup());
+        var posted = Ok(MixedBySubgroup(r =>
+        {
+            r.CollateralCashflows = r.CollateralCashflows.Where(row => row.GroupNum is "1" or "2")
+                .Concat(nested.UnderlyingCashflows!.Single(u => u.GroupNum == "2").GroupCollateral)
+                .Concat(nested.UnderlyingCashflows!.Single(u => u.GroupNum == "3").GroupCollateral).ToList();
+            foreach (var g in r.Deal.UnifiedWaterfall!.Groups!)
+                g.Underlying = null;
+        }));
+        JsonSerializer.Serialize(posted.TrancheCashflows, ApiJson.Options)
+            .Should().Be(JsonSerializer.Serialize(nested.TrancheCashflows, ApiJson.Options));
+    }
+
+    [Fact]
+    public void A_subgroup_holding_beside_own_rows_stating_no_subgroup_is_refused()
+    {
+        Refusal(MixedBySubgroup(r =>
+        {
+            foreach (var row in r.CollateralCashflows.Where(row => row.GroupNum == "2"))
+                row.Subgroup = null;
+        })).Should().Contain("group 2's underlying certificates are its subgroup 2B, and rows of its own state no subgroup");
+    }
+
+    [Fact]
+    public void A_subgroup_the_groups_own_rows_state_too_is_refused()
+    {
+        Refusal(MixedBySubgroup(r =>
+        {
+            foreach (var row in r.CollateralCashflows.Where(row => row.GroupNum == "2"))
+                row.Subgroup = "2B";
+        })).Should().Contain("its subgroup 2B, which rows of its own state too");
+    }
+
+    [Fact]
+    public void A_group_stating_a_subgroup_for_some_holdings_and_not_others_is_refused()
+    {
+        Refusal(MixedBySubgroup(r =>
+        {
+            var g2 = r.Deal.UnifiedWaterfall!.Groups!.Single(g => g.GroupNum == "2");
+            g2.Underlying!.Add(Holding(ChildDeal(), ("AC", 0.5)));
+        })).Should().Contain("group 2's underlying deals state a subgroup for some holdings and not others");
+    }
+
+    [Fact]
+    public void A_subgroup_on_an_underlyingDeals_entry_is_refused()
+    {
+        Refusal(DiamondByName(r => r.UnderlyingDeals![0].Subgroup = "1B"))
+            .Should().Contain("states a holding (dealName, holdings or subgroup)");
+    }
+
+    [Fact]
+    public void A_holding_by_name_states_its_subgroup_on_the_holding()
+    {
+        // Held by name, the subgroup is the holding's, and its rows carry it as an inline holding's do. A group
+        // of no rows of its own and no subgroup reference is paid as without it.
+        var plain = Ok(DiamondByName());
+        var r = Ok(DiamondByName(r => ASide(r).Subgroup = "1B"));
+        var a = r.UnderlyingCashflows!.Single(u => u.Holder == "A");
+        a.Subgroup.Should().Be("1B");
+        a.GroupCollateral.Should().OnlyContain(row => row.Subgroup == "1B");
+        JsonSerializer.Serialize(r.TrancheCashflows, ApiJson.Options)
+            .Should().Be(JsonSerializer.Serialize(plain.TrancheCashflows, ApiJson.Options));
+    }
+
     [Fact]
     public void An_underlyingDeals_entry_stating_a_holding_or_stated_twice_is_refused()
     {
