@@ -955,7 +955,10 @@ public class DynamicClass : IPayable
     {
         var subordinateBalance =
             DynamicGroup.SubordinateClasses(Tranche).Sum(dc => dc.GetCashflow(cfDate).BeginBalance);
-        return subordinateBalance / DynamicGroup.DealClasses.Sum(dc => dc.GetCashflow(cfDate).BeginBalance);
+        // A class outstanding after its group's classes are paid (an MX class over two groups' classes, one paid
+        // off first) has no support from a group that holds nothing: 0, not 0/0.
+        var total = DynamicGroup.DealClasses.Sum(dc => dc.GetCashflow(cfDate).BeginBalance);
+        return total > 0 ? subordinateBalance / total : 0;
     }
 
     public virtual double Thickness()
