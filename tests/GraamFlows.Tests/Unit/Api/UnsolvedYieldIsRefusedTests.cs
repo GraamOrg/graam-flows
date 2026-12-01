@@ -8,16 +8,25 @@ using Xunit;
 namespace GraamFlows.Tests.Unit.Api;
 
 /// <summary>
-///     The yield solver searches -100% to 1,000%. When no yield in that range hits the price,
+///     The yield solver searches -100% to 10,000,000%. When no yield in that range hits the price,
 ///     it used to return -100 as if it were the answer: a residual on a 1% OC sliver, paying
 ///     about 37x its face, priced at 100 came back "yielding -100%". A yield the solver did not
 ///     find is now a refusal that says which side of the range it lies on.
+///
+///     The top was 1,000% until #216: an interest-only class on a large notional, priced at a
+///     fraction of a point, prints yields in the thousands of percent, and those were refused.
+///     A yield up to 1,000% is still solved on exactly the path it was, so it is unchanged.
 /// </summary>
 public class UnsolvedYieldIsRefusedTests
 {
     private static readonly DateTime Settle = new(2026, 10, 29);
 
     private static ActionResult<PricingResponse> PriceAt(double price, double balance,
+        IEnumerable<(int Month, double Interest, double Principal)> flows)
+        => new PricingController(NullLogger<PricingController>.Instance).Stats(
+            PriceRequest(price, balance, flows));
+
+    private static PricingRequest PriceRequest(double price, double balance,
         IEnumerable<(int Month, double Interest, double Principal)> flows)
     {
         var remaining = balance;
@@ -45,23 +54,75 @@ public class UnsolvedYieldIsRefusedTests
                 Compounding = "SemiAnnual"
             }
         };
-        return new PricingController(NullLogger<PricingController>.Instance).Stats(request);
+        return request;
     }
 
     private static string RefusalOf(ActionResult<PricingResponse> result)
         => result.Result.Should().BeOfType<BadRequestObjectResult>().Subject.Value!.ToString()!;
 
+    private static PricingResponse Solved(ActionResult<PricingResponse> result)
+        => result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should()
+            .BeOfType<PricingResponse>().Subject;
+
+    private static ActionResult<PricingResponse> PriceAtYield(double yield, double balance,
+        IEnumerable<(int Month, double Interest, double Principal)> flows)
+    {
+        var request = PriceRequest(0, balance, flows);
+        request.Params.InputType = "yield";
+        request.Params.InputValue = yield;
+        return new PricingController(NullLogger<PricingController>.Instance).Stats(request);
+    }
+
     [Fact]
     public void AResidualWorthFarMoreThanItsFaceIsRefusedAsAboveTheRange()
     {
-        // 4,000,000 of face collecting 2,000,000 a month for ten years, face back at the end.
+        // 4,000 of face collecting 2,000,000 a month for ten years: 500x its face every month.
         var flows = Enumerable.Range(1, 120)
-            .Select(m => (m, 2_000_000.0, m == 120 ? 4_000_000.0 : 0.0));
+            .Select(m => (m, 2_000_000.0, m == 120 ? 4_000.0 : 0.0));
 
-        var refusal = RefusalOf(PriceAt(100, 4_000_000, flows));
+        var refusal = RefusalOf(PriceAt(100, 4_000, flows));
 
-        refusal.Should().Contain("yields more than 1,000%");
-        refusal.Should().Contain("per 100 of the 4,000,000 balance");
+        refusal.Should().Contain("yields more than 10,000,000%");
+        refusal.Should().Contain("per 100 of the 4,000 balance");
+    }
+
+    [Fact]
+    public void AYieldAboveTheOldTopOfTheRangeIsNowSolved()
+    {
+        // 4,000,000 of face collecting 2,000,000 a month for ten years, face back at the end, at
+        // 100: half its face a month. Refused until #216 ("yields more than 1,000%"); it is a
+        // yield in the thousands of percent, and pricing the stream back at it gives 100.
+        var flows = Enumerable.Range(1, 120)
+            .Select(m => (m, 2_000_000.0, m == 120 ? 4_000_000.0 : 0.0)).ToList();
+
+        var solved = Solved(PriceAt(100, 4_000_000, flows)).Yield!.Value;
+
+        solved.Should().BeInRange(1_000, 100_000);
+        Solved(PriceAtYield(solved, 4_000_000, flows)).Price!.Value.Should().BeApproximately(100, 1e-6);
+    }
+
+    [Theory]
+    // The answers the solver gave before #216 widened the range, to the last digit printed.
+    [InlineData(100.0, 6.075570092361531)]
+    [InlineData(98.5, 6.435633472122131)]
+    public void AnOrdinaryYieldIsUnchanged(double price, double before)
+    {
+        // A 6% monthly-pay bullet: the solve inside the old range is the one it always was.
+        var flows = Enumerable.Range(1, 60)
+            .Select(m => (m, 1_000_000 * 0.06 / 12, m == 60 ? 1_000_000.0 : 0.0));
+
+        Solved(PriceAt(price, 1_000_000, flows)).Yield!.Value.Should().BeApproximately(before, 1e-6);
+    }
+
+    [Fact]
+    public void AnInterestOnlyStreamsYieldIsUnchanged()
+    {
+        // An interest-only strip of 1.5% on a notional paying down 1.5% a month, at 4.40625.
+        var flows = Enumerable.Range(1, 360)
+            .Select(m => (m, 100_000_000 * Math.Pow(0.985, m) * 0.015 / 12, 0.0));
+
+        Solved(PriceAt(4.40625, 100_000_000, flows)).Yield!.Value
+            .Should().BeApproximately(16.042731608014027, 1e-6);
     }
 
     [Fact]
