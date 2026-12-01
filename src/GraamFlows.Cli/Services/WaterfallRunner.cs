@@ -241,7 +241,8 @@ public class WaterfallRunner
                     ExchangableTranche = dsDto.ExchangableTranche,
                     ClassTags = dsDto.ClassTags,
                     NotionalWeights = dsDto.NotionalWeights,
-                    NotionalEndDate = dsDto.NotionalEndDate
+                    NotionalEndDate = dsDto.NotionalEndDate,
+                    NotionalSlice = dsDto.NotionalSlice?.ToSlice()
                 };
                 deal.DealStructures.Add(ds);
             }
@@ -333,7 +334,8 @@ public class WaterfallRunner
                         GroupNum = dsDto.GroupNum,
                         ExchangableTranche = dsDto.ExchangableTranche,
                         NotionalWeights = dsDto.NotionalWeights,
-                        NotionalEndDate = dsDto.NotionalEndDate
+                        NotionalEndDate = dsDto.NotionalEndDate,
+                        NotionalSlice = dsDto.NotionalSlice?.ToSlice()
                     };
                     deal.DealStructures.Add(ds);
                 }

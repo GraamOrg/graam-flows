@@ -400,7 +400,8 @@ public class WaterfallController : ControllerBase
                     ClassTags = dsDto.ClassTags,
                     NotionalReference = dsDto.NotionalReference,
                     NotionalWeights = dsDto.NotionalWeights,
-                    NotionalEndDate = dsDto.NotionalEndDate
+                    NotionalEndDate = dsDto.NotionalEndDate,
+                    NotionalSlice = dsDto.NotionalSlice?.ToSlice()
                 };
                 deal.DealStructures.Add(ds);
             }
@@ -514,7 +515,8 @@ public class WaterfallController : ControllerBase
                         ExchangableTranche = dsDto.ExchangableTranche,
                         NotionalReference = dsDto.NotionalReference,
                         NotionalWeights = dsDto.NotionalWeights,
-                        NotionalEndDate = dsDto.NotionalEndDate
+                        NotionalEndDate = dsDto.NotionalEndDate,
+                        NotionalSlice = dsDto.NotionalSlice?.ToSlice()
                     };
                     deal.DealStructures.Add(ds);
                 }
