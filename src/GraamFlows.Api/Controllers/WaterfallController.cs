@@ -447,6 +447,8 @@ public class WaterfallController : ControllerBase
 
             UnifiedWaterfallBuilder.ValidateGroups(dto.UnifiedWaterfall, dto.DealName,
                 deal.CashflowEngine == "ComposableStructure");
+            deal.AccretingPassThroughs = UnifiedWaterfallBuilder.AccretingPassThroughs(dto.UnifiedWaterfall,
+                dto.Tranches.Select(t => t.TrancheName), dto.DealName, deal.CashflowEngine == "ComposableStructure");
             if (dto.UnifiedWaterfall.Groups is { Count: > 0 } && dealStructures != null && dealStructures.Any())
                 throw new InvalidOperationException(
                     $"Deal {dto.DealName}: the unified waterfall states collateral groups and the request " +
@@ -758,6 +760,7 @@ public class WaterfallController : ControllerBase
                 NetInterest = dto.NetInterest,
                 ServiceFee = dto.ServiceFee,
                 InterestWithheld = dto.InterestWithheld,
+                AccruedInterest = dto.AccruedInterest,
                 DefaultedPrincipal = dto.DefaultedPrincipal,
                 RecoveryPrincipal = dto.RecoveryPrincipal,
                 // What was liquidated, as the stream states it (/api/CalcCollateral returns it). A

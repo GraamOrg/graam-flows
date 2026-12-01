@@ -303,6 +303,8 @@ public class WaterfallRunner
                 deal.ExecutionOrder = dto.UnifiedWaterfall.ExecutionOrder;
 
             UnifiedWaterfallBuilder.ValidateGroups(dto.UnifiedWaterfall, dto.DealName, composable: true);
+            deal.AccretingPassThroughs = UnifiedWaterfallBuilder.AccretingPassThroughs(dto.UnifiedWaterfall,
+                dto.Tranches.Select(t => t.TrancheName), dto.DealName, composable: true);
             if (dto.UnifiedWaterfall.Groups is { Count: > 0 } && dealStructures != null && dealStructures.Any())
                 throw new InvalidOperationException(
                     $"Deal {dto.DealName}: the unified waterfall states collateral groups and the request " +

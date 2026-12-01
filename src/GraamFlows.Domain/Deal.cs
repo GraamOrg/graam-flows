@@ -109,6 +109,7 @@ public class Deal : IDeal
     public IReadOnlyList<string> InterestFromPrincipal { get; set; } = Array.Empty<string>();
     public PrincipalAfterNotesConfig? PrincipalAfterNotes { get; set; }
     public IReadOnlyList<DeferrableNoteConfig> DeferrableNotes { get; set; } = Array.Empty<DeferrableNoteConfig>();
+    public IReadOnlyList<AccretingPassThroughConfig> AccretingPassThroughs { get; set; } = Array.Empty<AccretingPassThroughConfig>();
     public WaterfallOrderEnum WaterfallOrder { get; set; } = WaterfallOrderEnum.Standard;
 
     public Assembly RuleAssembly { get; set; }
