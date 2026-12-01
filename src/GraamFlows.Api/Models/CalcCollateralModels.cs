@@ -255,8 +255,12 @@ public class ReverseMortgageDto
     /// <summary>MONTHLY or ANNUAL.</summary>
     public string? ResetFrequency { get; set; }
 
-    /// <summary>The first projection month (1 is the cut-off month) the reset rate applies.</summary>
-    public int? NextResetMonth { get; set; }
+    /// <summary>
+    ///     Months after the cut-off month until the first reset, as the offering document prints it
+    ///     ("an entry of '1' signifies that the next rate reset month is the first day of" the month after
+    ///     the cut-off month): the reset rate applies from projection month 1 + this.
+    /// </summary>
+    public int? MonthsToNextReset { get; set; }
 
     /// <summary>The most an annual reset may move the rate, percent; null when none is stated.</summary>
     public double? AnnualAdjustmentCap { get; set; }

@@ -173,7 +173,7 @@ public class ReverseMortgageParticipationTests
             l.LifetimeFloor = 3.0;
             l.LifetimeCap = 10.0;
             l.ResetFrequency = "ANNUAL";
-            l.NextResetMonth = 3;
+            l.MonthsToNextReset = 2;
             l.AnnualAdjustmentCap = 2.0;
             l.LoanBalance = 100_000;
         });
@@ -236,7 +236,7 @@ public class ReverseMortgageParticipationTests
             l.LifetimeFloor = 2;
             l.LifetimeCap = 10;
             l.ResetFrequency = "MONTHLY";
-            l.NextResetMonth = 1;
+            l.MonthsToNextReset = 0;
         }));
         request.MarketRates = new Dictionary<string, List<double[]>> { ["Sofr30Avg"] = new() { new[] { 0.0, 4.0 } } };
 
@@ -254,7 +254,7 @@ public class ReverseMortgageParticipationTests
             l.LifetimeFloor = 2;
             l.LifetimeCap = 10;
             l.ResetFrequency = "MONTHLY";
-            l.NextResetMonth = 1;
+            l.MonthsToNextReset = 0;
             l.AnnualAdjustmentCap = 2;
         }));
 

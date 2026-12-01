@@ -163,7 +163,7 @@ internal static class ReverseMortgageCollateral
         if (rm.LifetimeFloor == null) missing.Add("lifetimeFloor");
         if (rm.LifetimeCap == null) missing.Add("lifetimeCap");
         if (rm.ResetFrequency == null) missing.Add("resetFrequency");
-        if (rm.NextResetMonth == null) missing.Add("nextResetMonth");
+        if (rm.MonthsToNextReset == null) missing.Add("monthsToNextReset");
         if (missing.Count > 0)
             return (null, $"Adjustable reverse mortgage participation {id} states no {string.Join(", ", missing)}");
         if (!MarketRateResolver.TryParseIndex(rm.Index, out var index))
@@ -178,8 +178,8 @@ internal static class ReverseMortgageCollateral
             return (null, $"Adjustable reverse mortgage participation {id}: resetFrequency is MONTHLY or ANNUAL, not '{rm.ResetFrequency}'");
         if (frequency == ReverseMortgageResetFrequency.Monthly && rm.AnnualAdjustmentCap != null)
             return (null, $"Adjustable reverse mortgage participation {id} resets monthly and states an annual adjustment cap, which applies only at an annual reset");
-        if (rm.NextResetMonth < 1)
-            return (null, $"Adjustable reverse mortgage participation {id}: nextResetMonth is 1 or later (1 is the cut-off month)");
+        if (rm.MonthsToNextReset < 0)
+            return (null, $"Adjustable reverse mortgage participation {id}: monthsToNextReset is 0 or more");
         if (rm.LifetimeFloor > rm.LifetimeCap || rm.AnnualAdjustmentCap is < 0)
             return (null, $"Adjustable reverse mortgage participation {id}: its lifetime floor is above its cap, or its annual cap is negative");
 
@@ -189,7 +189,8 @@ internal static class ReverseMortgageCollateral
             LifetimeFloor = rm.LifetimeFloor!.Value,
             LifetimeCap = rm.LifetimeCap!.Value,
             ResetFrequency = frequency.Value,
-            NextResetMonth = rm.NextResetMonth!.Value,
+            // The document counts months after the cut-off month; the reset applies the month after.
+            NextResetMonth = rm.MonthsToNextReset!.Value + 1,
             AnnualAdjustmentCap = rm.AnnualAdjustmentCap,
             IndexForMonth = m => rateProvider.GetRate(index, projectionDate.AddMonths(m - 1)),
         }, null);
