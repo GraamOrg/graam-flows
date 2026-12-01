@@ -156,8 +156,15 @@ public class Cashflow
         });
         try
         {
-            var yield = solver.Solve(objFunction, .0000001, .10, MinSolvedYield, MaxSolvedYield);
-            return yield * 100;
+            // An ordinary yield is solved in the range it always was, on the same path, so its
+            // answer is unchanged to the last digit. Only a price the cashflows are still worth
+            // more than at 1,000% is searched above it.
+            if (objFunction.Value(OrdinaryMaxYield) <= 0)
+                return solver.Solve(objFunction, .0000001, .10, MinSolvedYield, OrdinaryMaxYield) * 100;
+            var wide = new Brent();
+            wide.SetMaxEvaluations(1000);
+            return wide.Solve(objFunction, .0000001, OrdinaryMaxYield * 2, OrdinaryMaxYield,
+                MaxSolvedYield) * 100;
         }
         catch (Exception ex)
         {
@@ -167,9 +174,14 @@ public class Cashflow
         }
     }
 
-    // The yields YieldFromPrice searches, as rates: -100% to 1,000%.
+    // The yields YieldFromPrice searches, as rates: -100% to 10,000,000%. An interest-only class
+    // on a large notional priced at a fraction of a point prints yields in the thousands of
+    // percent; above 1,000% they were refused rather than solved. Below 1,000% (OrdinaryMaxYield)
+    // the search is the one it always was; above it, it runs to MaxSolvedYield, past which a yield
+    // is still refused by name.
     private const double MinSolvedYield = -1;
-    private const double MaxSolvedYield = 10;
+    private const double OrdinaryMaxYield = 10;
+    private const double MaxSolvedYield = 100000;
 
     private string UnsolvedYieldReason(double price, SimpleRealFunction1D priceLessTarget)
     {
