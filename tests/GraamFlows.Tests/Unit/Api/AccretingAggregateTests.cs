@@ -1,0 +1,207 @@
+using System.Text.Json;
+using FluentAssertions;
+using GraamFlows.Api.Controllers;
+using GraamFlows.Api.Models;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace GraamFlows.Tests.Unit.Api;
+
+/// <summary>
+///     Exchange and component classes over accreting pass-through classes (E-H3): each the sum of its components
+///     every period. Synthetic groups, each $1,000-scale collateral accruing its own rate and paying a cash amount
+///     that runs short of the classes' interest in some months and over it in others, so the principal-bearing
+///     classes accrete and the IOs' Deferred Interest Amounts grow and are paid back.
+/// </summary>
+public class AccretingAggregateTests
+{
+    private static readonly DateTime FirstPayDate = new(2030, 2, 20);
+
+    /// <summary>Months of cash as a share of what the collateral holds: short months, then paydown.</summary>
+    private static readonly double[] CashPct = { 0.1, 0.2, 0.1, 5, 8, 0.3, 12, 6, 0.2, 9, 15, 4, 20, 25, 30, 40, 50, 100 };
+
+    private sealed record GroupSpec(string Num, double Collateral, double Wacr, (string Name, double Face, double Coupon)[] Pb,
+        string Io, double Dia);
+
+    private static readonly GroupSpec[] Groups =
+    {
+        new("1", 1000, 7.2, new[] { ("A1", 900.0, 6.0) }, "I1", 100),
+        new("2", 500, 6.6, new[] { ("A2", 450.0, 5.5) }, "I2", 50),
+        new("3", 800, 7.8, new[] { ("A3", 700.0, 4.5) }, "I3", 100),
+    };
+
+    private static List<PeriodCashflowDto> Collateral(GroupSpec g)
+    {
+        var rows = new List<PeriodCashflowDto>();
+        var balance = g.Collateral;
+        for (var m = 0; m < CashPct.Length; m++)
+        {
+            var accrued = balance * g.Wacr / 1200;
+            var paid = Math.Min(balance + accrued, balance * CashPct[m] / 100);
+            rows.Add(new PeriodCashflowDto
+            {
+                Period = m + 1, CashflowDate = FirstPayDate.AddMonths(m), GroupNum = g.Num,
+                BeginBalance = balance, AccruedInterest = accrued, UnscheduledPrincipal = paid,
+                Balance = balance + accrued - paid,
+            });
+            balance += accrued - paid;
+        }
+
+        return rows;
+    }
+
+    private static TrancheDto Class(string name, double face, string couponType, double coupon = 0,
+        string trancheType = "Offered") => new()
+    {
+        TrancheName = name, OriginalBalance = face, CouponType = couponType, FixedCoupon = coupon,
+        TrancheType = trancheType, SubordinationOrder = 0, FirstPayDate = FirstPayDate,
+        FirstSettleDate = FirstPayDate.AddMonths(-1), PayFrequency = 12, PayDay = FirstPayDate.Day, DayCount = "30/360",
+    };
+
+    private static List<WaterfallStepDto> Step(GroupSpec g) => new()
+    {
+        new()
+        {
+            Type = "ACCRETING_PASS_THROUGH", PrincipalClasses = g.Pb.Select(p => p.Name).ToList(), IoClass = g.Io,
+            IoDeferredInterestAtClosing = g.Dia,
+        },
+    };
+
+    /// <summary>The three groups and the exchange classes named (components at their whole face unless given).</summary>
+    private static WaterfallRequest Request(params (string Name, string CouponType, (string Of, double? Amount)[] Shares)[] exchanges)
+    {
+        var tranches = Groups.SelectMany(g => g.Pb.Select(p => Class(p.Name, p.Face, "Fixed", p.Coupon))
+            .Append(Class(g.Io, g.Collateral, "None"))).ToList();
+        var face = tranches.ToDictionary(t => t.TrancheName, t => t.OriginalBalance);
+        var shares = new List<ExchangeShareDto>();
+        foreach (var (name, couponType, parts) in exchanges)
+        {
+            var amounts = parts.Select(p => (p.Of, Amount: p.Amount ?? face[p.Of])).ToList();
+            tranches.Add(Class(name, amounts.Sum(a => a.Amount), couponType, trancheType: "Exchanged"));
+            shares.Add(new ExchangeShareDto
+            {
+                ExchangeTranche = name,
+                Shares = amounts.Select(a => new ExShareDto { TrancheName = a.Of, ShareAmount = a.Amount }).ToList(),
+            });
+            face[name] = amounts.Sum(a => a.Amount);
+        }
+
+        return new WaterfallRequest
+        {
+            ProjectionDate = FirstPayDate,
+            CollateralCashflows = Groups.SelectMany(Collateral).OrderBy(r => r.CashflowDate).ToList(),
+            Deal = new DealDto
+            {
+                DealName = "ACCRETING_AGGREGATE_TEST",
+                WaterfallType = "ComposableStructure",
+                InterestTreatment = "Guaranteed",
+                Tranches = tranches,
+                ExchangeShares = shares,
+                UnifiedWaterfall = new UnifiedWaterfallDto
+                {
+                    Steps = Step(Groups[0]),
+                    Groups = Groups.Skip(1).Select(g => new GroupWaterfallDto { GroupNum = g.Num, Steps = Step(g) }).ToList(),
+                },
+            },
+        };
+    }
+
+    private static (string, double?) Whole(string name) => (name, null);
+
+    private static ActionResult<WaterfallResponse> Run(WaterfallRequest request) =>
+        new WaterfallController(NullLogger<WaterfallController>.Instance).Execute(request);
+
+    private static WaterfallResponse Ok(WaterfallRequest request)
+    {
+        var result = Run(request).Result;
+        var ok = result.Should().BeOfType<OkObjectResult>(JsonSerializer.Serialize((result as ObjectResult)?.Value)).Subject;
+        return ok.Value.Should().BeOfType<WaterfallResponse>().Subject;
+    }
+
+    private static string Refusal(WaterfallRequest request) =>
+        JsonSerializer.Serialize(Run(request).Result.Should().BeOfType<BadRequestObjectResult>().Subject.Value);
+
+    private static TrancheCashflowDto On(List<TrancheCashflowDto> cfs, DateTime date) => cfs.Single(c => c.CashflowDate == date);
+
+    [Fact]
+    public void A_sum_of_principal_bearing_classes_of_two_groups_is_their_balance_principal_accretion_and_interest()
+    {
+        var r = Ok(Request(("AB", "None", new[] { Whole("A1"), Whole("A2") })));
+        var (ab, a1, a2) = (r.TrancheCashflows["AB"], r.TrancheCashflows["A1"], r.TrancheCashflows["A2"]);
+
+        a1.Sum(c => c.CapitalizedInterest).Should().BeGreaterThan(0, "the short months accrete");
+        foreach (var date in a1.Select(c => c.CashflowDate))
+        {
+            var (x, y, z) = (On(ab, date), On(a1, date), On(a2, date));
+            x.Balance.Should().BeApproximately(y.Balance + z.Balance, 1e-9, $"{date:d}");
+            x.UnscheduledPrincipal.Should().BeApproximately(y.UnscheduledPrincipal + z.UnscheduledPrincipal, 1e-9);
+            x.CapitalizedInterest.Should().BeApproximately(y.CapitalizedInterest + z.CapitalizedInterest, 1e-9);
+            x.Interest.Should().BeApproximately(y.Interest + z.Interest, 1e-9);
+        }
+
+        // Its WAL is its components' balance-weighted: their principal, summed, at the same dates.
+        double Wal(string name) => r.Summary.TranchesSummary[name].Wal!.Value;
+        double Paid(List<TrancheCashflowDto> cfs) => cfs.Sum(c => c.ScheduledPrincipal + c.UnscheduledPrincipal);
+        (Wal("AB") * Paid(ab)).Should().BeApproximately(Wal("A1") * Paid(a1) + Wal("A2") * Paid(a2), 1e-6);
+    }
+
+    [Fact]
+    public void A_sum_of_interest_only_classes_is_their_notional_deferred_interest_and_interest()
+    {
+        var r = Ok(Request(("IX", "None", new[] { Whole("I1"), Whole("I2") })));
+        var (ix, i1, i2) = (r.TrancheCashflows["IX"], r.TrancheCashflows["I1"], r.TrancheCashflows["I2"]);
+
+        i1.Max(c => c.AccumInterestShortfall).Should().BeGreaterThan(100, "the DIA grows in the short months");
+        i1.Sum(c => c.InterestShortfallPayback).Should().BeGreaterThan(0, "and is paid back");
+        i1.Max(c => c.Balance).Should().BeGreaterThan(1000, "the notional grows with the collateral");
+        foreach (var date in i1.Select(c => c.CashflowDate))
+        {
+            var (x, y, z) = (On(ix, date), On(i1, date), On(i2, date));
+            x.Balance.Should().BeApproximately(y.Balance + z.Balance, 1e-9, $"{date:d}");
+            x.AccumInterestShortfall.Should().BeApproximately(y.AccumInterestShortfall + z.AccumInterestShortfall, 1e-9);
+            x.Interest.Should().BeApproximately(y.Interest + z.Interest, 1e-9);
+            x.InterestShortfallPayback.Should().BeApproximately(y.InterestShortfallPayback + z.InterestShortfallPayback, 1e-9);
+            x.InterestShortfall.Should().BeApproximately(y.InterestShortfall + z.InterestShortfall, 1e-9);
+        }
+    }
+
+    [Fact]
+    public void A_component_class_of_three_subgroups_accreting_at_different_rates_is_their_sum()
+    {
+        var r = Ok(Request(("AF", "None", new[] { Whole("A1"), Whole("A2"), Whole("A3") })));
+        var parts = new[] { "A1", "A2", "A3" }.Select(n => r.TrancheCashflows[n]).ToList();
+        parts.Select(p => Math.Round(p.Sum(c => c.CapitalizedInterest) / p[0].BeginBalance, 6)).Distinct().Count()
+            .Should().Be(3, "each subgroup accretes at its own rate");
+        foreach (var date in parts[0].Select(c => c.CashflowDate))
+            On(r.TrancheCashflows["AF"], date).Balance.Should().BeApproximately(parts.Sum(p => On(p, date).Balance), 1e-9);
+    }
+
+    [Fact]
+    public void An_aggregate_of_aggregates_is_their_sum_and_the_components_are_paid_as_without_them()
+    {
+        var plain = Ok(Request()).TrancheCashflows;
+        var r = Ok(Request(("IX", "None", new[] { Whole("I1"), Whole("I2") }),
+            ("IY", "None", new[] { Whole("IX"), Whole("I3") })));
+        foreach (var date in plain["I1"].Select(c => c.CashflowDate))
+            On(r.TrancheCashflows["IY"], date).Balance.Should().BeApproximately(
+                new[] { "I1", "I2", "I3" }.Sum(n => On(r.TrancheCashflows[n], date).Balance), 1e-9);
+        foreach (var name in new[] { "A1", "I1", "A2", "I2", "A3", "I3" })
+            r.TrancheCashflows[name].Select(c => (c.Balance, c.Interest))
+                .Should().Equal(plain[name].Select(c => (c.Balance, c.Interest)), $"{name} is held, not exchanged");
+    }
+
+    [Fact]
+    public void A_share_of_an_accreting_class_is_refused_by_name()
+    {
+        Refusal(Request(("AH", "None", new (string, double?)[] { ("A1", 450), Whole("A2") })))
+            .Should().Contain("Class AH takes 50% of A1");
+    }
+
+    [Fact]
+    public void A_sum_of_principal_bearing_and_interest_only_classes_is_refused_by_name()
+    {
+        Refusal(Request(("AI", "None", new[] { Whole("A1"), Whole("I1") })))
+            .Should().Contain("Class AI sums principal-bearing and interest-only accreting classes");
+    }
+}

@@ -258,6 +258,10 @@ public abstract class BaseStructure : IWaterfall
             .Where(dc => dc.DealStructure?.PayFromEnum == PayFromEnum.Exchange)
             .Distinct()
             .ToList();
+        // The classes accreting pass-through steps pay: an exchange class of them is their sum (AccretingAggregate),
+        // and once settled, a component of the classes that follow it in this walk.
+        var deal = groups.FirstOrDefault()?.Deal;
+        var accreting = deal?.AccretingPassThroughs is { Count: > 0 } ? AccretingAggregate.KindsOf(deal) : null;
 
         foreach (var exchClass in OrderExchangeClassesByDependency(groups, exchClasses))
         {
@@ -268,6 +272,10 @@ public abstract class BaseStructure : IWaterfall
                     .Any(dc => dc.DynamicTranches.Contains(c.Tranche))))
                 : Paying(exchClass.DynamicGroup);
             if (!paying)
+                continue;
+
+            if (accreting != null && components is { Count: > 0 } &&
+                AccretingAggregate.TryPay(deal!, exchClass, components, cashflowDate, accreting))
                 continue;
 
             if (components == null || components.Count == 0)
