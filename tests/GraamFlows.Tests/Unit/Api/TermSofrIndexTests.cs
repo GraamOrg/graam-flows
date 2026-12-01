@@ -35,11 +35,25 @@ public class TermSofrIndexTests
 
     private static List<double[]> Flat(double rate) => new() { new[] { 0.0, rate } };
 
-    private static Dictionary<string, List<double[]>> BothCurves(string member, string average) => new()
+    /// <summary>The level the sample deal's other floating classes run on (30-day Average SOFR), apart
+    /// from both curves under test, so a class reading it by mistake still shows.</summary>
+    private const double OtherClassesLevel = 5.5;
+
+    /// <summary>
+    ///     The member's curve and its tenor's SOFR average, at different levels. The sample deal's other
+    ///     floating classes are on 30-day Average SOFR: a request that sends curves is priced on those
+    ///     curves only (graam-flows #206), so that curve is sent too when the tenor's average is another.
+    /// </summary>
+    private static Dictionary<string, List<double[]>> BothCurves(string member, string average)
     {
-        [member] = Flat(TermLevel),
-        [average] = Flat(AverageLevel),
-    };
+        var curves = new Dictionary<string, List<double[]>>
+        {
+            [member] = Flat(TermLevel),
+            [average] = Flat(AverageLevel),
+        };
+        curves.TryAdd("Sofr30Avg", Flat(OtherClassesLevel));
+        return curves;
+    }
 
     private static List<PeriodCashflowDto> Tape()
     {
