@@ -168,6 +168,8 @@ public static class WaterfallBuilder
                 return BuildForcePaydownDsl(structure);
             case "PAC":
                 return BuildPacDsl(structure);
+            case "SPAC":
+                return BuildSpacDsl(structure);
             default:
                 throw new ArgumentException($"Unknown structure type: {structure.Type}");
         }
@@ -326,6 +328,22 @@ public static class WaterfallBuilder
         var support = structure.Support != null ? BuildStructureDsl(structure.Support) : "SINGLE('')";
 
         return $"FORCE_PAYDOWN({forced}, {support})";
+    }
+
+    /// <summary>
+    ///     Builds SPAC DSL: SPAC('scheduleVariable', child), a leg paid down to the variable's balance and
+    ///     held there ("to B, until the Class Principal Balance of B is reduced to $11,000,000",
+    ///     graam-harmony#6682). Its room is its balance above the hold, so the SPLIT or SEQ above it pays
+    ///     the rest elsewhere.
+    /// </summary>
+    private static string BuildSpacDsl(PayableStructureDto structure)
+    {
+        if (string.IsNullOrWhiteSpace(structure.ScheduleVariable))
+            throw new ArgumentException(
+                "A SPAC structure requires a scheduleVariable (the balance its leg is paid down to and held at).");
+        if (structure.Children is not { Count: 1 })
+            throw new ArgumentException("A SPAC structure holds one payable: state it as its only child.");
+        return $"SPAC('{structure.ScheduleVariable}', {BuildStructureDsl(structure.Children[0])})";
     }
 
     /// <summary>
