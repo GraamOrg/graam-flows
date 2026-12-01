@@ -44,6 +44,12 @@ public class CalcCollateralRequest
     public Dictionary<string, AssetAssumptionDto>? AssetAssumptions { get; set; }
 
     /// <summary>
+    ///     The assumptions for reverse mortgage participations (<see cref="AssetDto.AssetType" />): required
+    ///     when the request holds any, and only then.
+    /// </summary>
+    public ReverseMortgageAssumptionsDto? ReverseMortgageAssumptions { get; set; }
+
+    /// <summary>
     /// Optional forward-rate curves for ARM/hybrid resets (graam-flows#37), keyed
     /// by index name (e.g. "Libor1M"). Each curve is a list of
     /// <c>[monthOffset, rate]</c> points, where monthOffset is months from
@@ -87,6 +93,16 @@ public class AssetAssumptionDto
 
 public class AssetDto
 {
+    /// <summary>
+    ///     The asset's kind: null for a forward loan (the amortizing engine), or
+    ///     "ReverseMortgageParticipation" for a participation in reverse mortgages, its terms in
+    ///     <see cref="ReverseMortgage" /> (graam-flows E-H1).
+    /// </summary>
+    public string? AssetType { get; set; }
+
+    /// <summary>A reverse mortgage participation's terms; set with <see cref="AssetType" />.</summary>
+    public ReverseMortgageDto? ReverseMortgage { get; set; }
+
     public string AssetName { get; set; } = "";
     public string? AssetId { get; set; }
     public string InterestRateType { get; set; } = "FRM"; // FRM, ARM, STEP
@@ -206,6 +222,99 @@ public class AssetDto
 }
 
 /// <summary>One step of an asset's prepayment penalty schedule (<see cref="AssetDto.PrepaymentPenalties" />).</summary>
+/// <summary>
+///     One representative line of reverse mortgages (FHA HECM, 24 CFR part 206) and the participation in
+///     it a pool holds. Amounts in dollars, rates in percent per annum, as the offering document states them.
+/// </summary>
+public class ReverseMortgageDto
+{
+    /// <summary>The pool's participation in the line at the cut-off.</summary>
+    public double ParticipationBalance { get; set; }
+
+    /// <summary>The line's whole loan balance, at least the participation.</summary>
+    public double LoanBalance { get; set; }
+
+    /// <summary>The fraction of the pool the trust owns, 0 to 1.</summary>
+    public double ShareInTrust { get; set; } = 1.0;
+
+    /// <summary>The loans' age in months at the cut-off.</summary>
+    public int Age { get; set; }
+
+    /// <summary>FIXED or ADJUSTABLE.</summary>
+    public string RateType { get; set; } = "FIXED";
+
+    public double GrossRate { get; set; }
+
+    /// <summary>An adjustable line's index: an engine market-data member, read from the run's curves.</summary>
+    public string? Index { get; set; }
+
+    public double? GrossMargin { get; set; }
+    public double? LifetimeFloor { get; set; }
+    public double? LifetimeCap { get; set; }
+
+    /// <summary>MONTHLY or ANNUAL.</summary>
+    public string? ResetFrequency { get; set; }
+
+    /// <summary>
+    ///     Months after the cut-off month until the first reset, as the offering document prints it
+    ///     ("an entry of '1' signifies that the next rate reset month is the first day of" the month after
+    ///     the cut-off month): the reset rate applies from projection month 1 + this.
+    /// </summary>
+    public int? MonthsToNextReset { get; set; }
+
+    /// <summary>The most an annual reset may move the rate, percent; null when none is stated.</summary>
+    public double? AnnualAdjustmentCap { get; set; }
+
+    public double MipRate { get; set; }
+    public double ServicingFeeMargin { get; set; }
+    public double MonthlyServicingFee { get; set; }
+    public double InitialScheduledDraw { get; set; }
+    public double SubsequentScheduledDraw { get; set; }
+
+    /// <summary>Months of scheduled draws left; null for tenure (no end); 0 for none.</summary>
+    public int? RemainingDrawTerm { get; set; }
+
+    /// <summary>The first 12 months' cap on unscheduled draws; null for no first-year restriction.</summary>
+    public double? InitialAvailableLineOfCredit { get; set; }
+
+    public double AvailableLineOfCredit { get; set; }
+    public double MaximumClaimAmount { get; set; }
+}
+
+/// <summary>A run's reverse mortgage assumptions, each as the offering document states it, never defaulted.</summary>
+public class ReverseMortgageAssumptionsDto
+{
+    /// <summary>The annual termination rate (CPR %) by loan age, the first value for age 1; the last value holds.</summary>
+    public double[]? TerminationCprByAge { get; set; }
+
+    /// <summary>The run's speed, percent of the termination vector.</summary>
+    public double TerminationSpeedPct { get; set; } = 100.0;
+
+    /// <summary>The annual draw rate (%) by loan age, the first value for age 1; the last value holds.</summary>
+    public double[]? DrawRateByAge { get; set; }
+
+    /// <summary>The loan balance, percent of the maximum claim amount, at which a line is bought out.</summary>
+    public double? BuyoutThresholdPct { get; set; }
+
+    /// <summary>The loan age in months at which a line still outstanding is bought out.</summary>
+    public int? MaximumTermMonths { get; set; }
+}
+
+/// <summary>A reverse mortgage group's month, beyond the cashflow row: the loans behind the participations.</summary>
+public class ReverseMortgagePeriodDto
+{
+    public double LoanBalance { get; set; }
+    public double UnscheduledDraws { get; set; }
+    public double ScheduledDraws { get; set; }
+    public double ServicingFeeDraws { get; set; }
+    public double MortgageInsurancePremium { get; set; }
+
+    /// <summary>The part of the month's cash a buyout paid.</summary>
+    public double BuyoutCash { get; set; }
+
+    public int LinesBoughtOut { get; set; }
+}
+
 public class PrepaymentPenaltyStepDto
 {
     public DateTime From { get; set; }
@@ -484,6 +593,17 @@ public class PeriodCashflowDto
     ///     as returned; zero by default.
     /// </summary>
     public double PrepaymentPenalty { get; set; }
+
+    /// <summary>
+    ///     A reverse mortgage participation's interest for the period, added to its balance: such a row pays
+    ///     no interest. Its <see cref="UnscheduledPrincipal" /> is the cash the participations paid (principal
+    ///     and accrued interest as one amount), so BeginBalance + AccruedInterest − UnscheduledPrincipal =
+    ///     Balance. Null on every other row.
+    /// </summary>
+    public double? AccruedInterest { get; set; }
+
+    /// <summary>A reverse mortgage group's loans and draws for the period; null on every other row.</summary>
+    public ReverseMortgagePeriodDto? ReverseMortgage { get; set; }
 }
 
 public class CollateralSummaryDto

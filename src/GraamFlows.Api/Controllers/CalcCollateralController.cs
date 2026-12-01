@@ -57,6 +57,39 @@ public class CalcCollateralController : ControllerBase
             return BadRequest(new { error = marketRates.Error });
         }
 
+        // Reverse mortgage participations are projected by their own model (graam-flows E-H1): they
+        // accrete, pay only when repaid or bought out, and carry a second balance, the loan.
+        if (ReverseMortgageCollateral.Holds(request))
+        {
+            CalcCollateralResponse? rmResponse;
+            string? rmError;
+            try
+            {
+                (rmResponse, rmError) = ReverseMortgageCollateral.Calculate(
+                    request, marketRates, BuildRateProvider(marketRates, request.ProjectionDate));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+            {
+                // An index the request's curves leave out, or a line the projection cannot run.
+                (rmResponse, rmError) = (null, ex.Message);
+            }
+
+            if (rmError != null)
+            {
+                _logger.LogWarning("CalcCollateral rejected: {ValidationError}", rmError);
+                return BadRequest(new { error = rmError });
+            }
+
+            return Ok(rmResponse);
+        }
+
+        if (request.ReverseMortgageAssumptions != null)
+        {
+            const string stray = "reverseMortgageAssumptions are stated, but the request holds no reverse mortgage participation";
+            _logger.LogWarning("CalcCollateral rejected: {ValidationError}", stray);
+            return BadRequest(new { error = stray });
+        }
+
         try
         {
             // Convert DTOs to IAsset objects

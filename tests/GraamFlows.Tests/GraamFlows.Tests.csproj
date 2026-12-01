@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <Content Include="Integration\Data\paid\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Fixtures\ReverseMortgage\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
