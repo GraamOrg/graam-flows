@@ -508,6 +508,15 @@ public class PeriodCashflowDto
     /// </summary>
     public string? Subgroup { get; set; }
 
+    /// <summary>
+    ///     The row is interest-only classes held, as its <see cref="Subgroup" /> (a mixed group's Underlying
+    ///     Certificates that are IOs): its balances are their notional and it pays no principal. Its subgroup's
+    ///     balance falls as the notional does, so a notional on SUBGROUP_k follows it; it is never split as
+    ///     principal. Stated only with a subgroup.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Notional { get; set; }
+
     public double BeginBalance { get; set; }
     public double Balance { get; set; }
     public double ScheduledPrincipal { get; set; }

@@ -19,12 +19,19 @@ public class SubgroupPrincipal
     /// <summary>The subgroup's collateral loss in the period.</summary>
     public double Loss { get; set; }
 
+    /// <summary>
+    ///     The subgroup is interest-only classes held (a mixed group's Underlying Certificates that are IOs): its
+    ///     begin balance is their notional and <see cref="Unscheduled" /> is the notional's fall, never principal
+    ///     paid. A notional on the subgroup follows it; a SUBGROUP_SPLIT does not pay it.
+    /// </summary>
+    public bool Notional { get; set; }
+
     public SubgroupPrincipal Clone()
     {
         return new SubgroupPrincipal
         {
             Scheduled = Scheduled, Unscheduled = Unscheduled, Recovery = Recovery, BeginBalance = BeginBalance,
-            Loss = Loss
+            Loss = Loss, Notional = Notional
         };
     }
 
@@ -39,6 +46,7 @@ public class SubgroupPrincipal
         Unscheduled += other.Unscheduled;
         Recovery += other.Recovery;
         Loss += other.Loss;
+        Notional |= other.Notional;
         if (sameDate)
             BeginBalance += other.BeginBalance;
     }

@@ -474,7 +474,8 @@ public static class UnderlyingWaterfall
     ///     subgroup, beside the group's own rows of its other subgroups rather than summed into them: the group's rows
     ///     of a month are merged as any group's stated by subgroup, each subgroup's principal kept, so a notional on
     ///     SUBGROUP_6B or a SUBGROUP_SPLIT naming it reads it. The group's own rows must each state their subgroup,
-    ///     none of them this one.
+    ///     none of them this one. Interest-only classes held are a notional subgroup (<see cref="PeriodCashflowDto.Notional" />):
+    ///     a notional on it follows the held notional, and it adds no principal to the group's.
     /// </summary>
     private static void AddAsSubgroup(List<PeriodCashflowDto> collateral, string dealName, string groupNum,
         string subgroup, List<PeriodCashflowDto> minted, bool io)
@@ -488,12 +489,15 @@ public static class UnderlyingWaterfall
             throw new InvalidOperationException(
                 $"Deal {dealName}: group {groupNum}'s underlying certificates are its subgroup {subgroup}, which rows of " +
                 "its own state too. A subgroup is the certificates' or loans', not both.");
-        if (io && own.Count > 0)
-            throw new InvalidOperationException(
-                $"Deal {dealName}: group {groupNum} has loans of its own and holds interest-only classes of its underlying " +
-                "deals. Its collateral balance would add a notional to its loans' balance; this is not modelled yet.");
+        // Interest-only classes held: the subgroup's rows are their notional (Notional), its balance falling as the
+        // notional does and paying no principal into the group's (2025-071 Group 6: Subgroup 6B is two held IOs).
         foreach (var m in minted)
+        {
             m.Subgroup = subgroup;
+            if (io)
+                m.Notional = true;
+        }
+
         collateral.AddRange(minted);
     }
 
