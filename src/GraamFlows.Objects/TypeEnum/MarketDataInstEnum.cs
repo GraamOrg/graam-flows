@@ -32,7 +32,15 @@ public enum MarketDataInstEnum
     // Appended, so every existing member keeps its ordinal.
     TermSofr1M,
     TermSofr3M,
-    TermSofr6M
+    TermSofr6M,
+
+    // The one-year rates an adjustable-rate mortgage certificate resets on (#6690). One-Year CMT is
+    // the one-year Treasury constant-maturity yield; 12-month CME Term SOFR is the forward-looking term
+    // rate of that tenor. Each is its own index, never a proxy of another. A document's "Adjusted" CME
+    // Term SOFR adds a spread adjustment its own definition states; the engine carries only the index.
+    // Appended, so every existing member keeps its ordinal.
+    Cmt1Y,
+    TermSofr12M
 }
 
 public enum MarketDataTypeEnum

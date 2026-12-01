@@ -18,11 +18,8 @@ public class ReverseMortgageFixtureTests
 {
     private const double Tolerance = 1e-6;
 
-    /// <summary>
-    ///     The engine index the loans' level is fed through. The documents' loans reset on 1-year CMT, which
-    ///     the engine does not carry yet (#6690); the run reads only the level, so any index stands in.
-    /// </summary>
-    private const string LoanIndex = "Libor12M";
+    /// <summary>The documents' loans reset on One-Year CMT (#6690).</summary>
+    private const string LoanIndex = "Cmt1Y";
 
     public static TheoryData<string, int> Scenarios()
     {
