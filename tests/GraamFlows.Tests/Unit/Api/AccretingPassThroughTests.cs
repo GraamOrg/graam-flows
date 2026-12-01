@@ -20,10 +20,11 @@ public class AccretingPassThroughTests
     private const double ACoupon = 6.0;
 
     /// <summary>Rows of collateral cash, each period accruing 7.2% and paying <paramref name="cash" />.</summary>
-    private static List<PeriodCashflowDto> Collateral(params double[] cash)
+    private static List<PeriodCashflowDto> Collateral(params double[] cash) => CollateralFrom(1000.0, cash);
+
+    private static List<PeriodCashflowDto> CollateralFrom(double balance, double[] cash)
     {
         var rows = new List<PeriodCashflowDto>();
-        var balance = 1000.0;
         for (var m = 0; m < cash.Length; m++)
         {
             var accrued = balance * Wacr / 1200;
@@ -134,6 +135,92 @@ public class AccretingPassThroughTests
         r.TrancheCashflows["A"][2].Balance.Should().BeApproximately(0, 1e-9);
         r.TrancheCashflows["IO"][2].AccumInterestShortfall.Should().BeApproximately(0, 1e-9);
         r.TrancheCashflows["IO"][2].Balance.Should().BeApproximately(0, 1e-9);
+    }
+
+    /// <summary>
+    ///     $1,000,000 of collateral accruing 7.2% and paying 40% of what it holds each month: a line terminating
+    ///     at its rate that never reaches a buyout, decaying to fractions of a cent.
+    /// </summary>
+    private static List<PeriodCashflowDto> Decaying(int months)
+    {
+        var cash = new double[months];
+        var balance = 1_000_000.0;
+        for (var m = 0; m < months; m++)
+        {
+            var due = balance * (1 + Wacr / 1200);
+            cash[m] = 0.4 * due;
+            balance = due - cash[m];
+        }
+
+        return CollateralFrom(1_000_000.0, cash);
+    }
+
+    [Fact]
+    public void A_group_whose_classes_are_paid_down_retires_and_the_collaterals_last_cents_are_the_residuals()
+    {
+        // A + DIA is $0.50 short of the collateral, inside the 1e-6 tolerance ($1 on $1,000,000), as a document's
+        // rep lines tie to its stated Trust Assets. The classes are paid down while the collateral still holds
+        // that half dollar; the IO's rate, over A + DIA, then divided the collateral by about zero and the
+        // run was refused.
+        var rows = Decaying(60);
+        var request = Request(rows, s => s.IoDeferredInterestAtClosing = 99_999.50);
+        request.Deal.Tranches[0].OriginalBalance = 900_000;
+        request.Deal.Tranches[1].OriginalBalance = 1_000_000;
+        request.Deal.Tranches.Add(new TrancheDto
+        {
+            TrancheName = "R", OriginalBalance = 0, CouponType = "Residual", SubordinationOrder = 2,
+            FirstPayDate = FirstPayDate, FirstSettleDate = FirstPayDate.AddMonths(-1),
+            PayFrequency = 12, PayDay = FirstPayDate.Day, DayCount = "30/360",
+        });
+
+        var r = Ok(request);
+        var a = r.TrancheCashflows["A"];
+        var io = r.TrancheCashflows["IO"];
+        var residual = r.TrancheCashflows["R"];
+
+        a[^1].Balance.Should().Be(0);
+        io[^1].AccumInterestShortfall.Should().Be(0, "the Deferred Interest Amount is paid");
+        io[^1].Balance.Should().Be(0, "a retired IO's notional is zero");
+        var retiredFrom = a.FindIndex(c => c.Balance == 0 && io[a.IndexOf(c)].AccumInterestShortfall == 0);
+        retiredFrom.Should().BeGreaterThan(0).And.BeLessThan(59);
+        io.Skip(retiredFrom + 1).Should().OnlyContain(c => c.Interest == 0, "a retired IO accrues nothing");
+
+        // Every dollar the collateral paid went to A, the IO or the Residual, and the Residual only after the
+        // classes were paid.
+        var collateralCash = rows.Sum(c => c.UnscheduledPrincipal);
+        var paid = a.Sum(c => c.Interest + c.ScheduledPrincipal + c.UnscheduledPrincipal) + io.Sum(c => c.Interest)
+                   + residual.Sum(c => c.Interest + c.ScheduledPrincipal + c.UnscheduledPrincipal);
+        paid.Should().BeApproximately(collateralCash, 1e-9);
+        residual.Where(c => c.CashflowDate < a[retiredFrom].CashflowDate).Sum(c => c.UnscheduledPrincipal)
+            .Should().Be(0, "the Residual is paid only once the classes are");
+        residual.Sum(c => c.UnscheduledPrincipal).Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public void Classes_left_a_sliver_of_balance_retire_rather_than_accrue_the_ios_interest_over_it()
+    {
+        // The collateral pays all but its last $0.50 in the first month: A + DIA close at a fraction of a cent.
+        // Over that sliver the IO's next Interest Accrual Amount was the collateral's interest times $0.50 / a
+        // fraction of a cent, its DIA grew past the collateral, and the run was refused.
+        var cash = new double[12];
+        cash[0] = 1_000_000 * (1 + Wacr / 1200) - 0.5;
+        var balance = 0.5;
+        for (var m = 1; m < cash.Length; m++)
+        {
+            var due = balance * (1 + Wacr / 1200);
+            cash[m] = 0.4 * due;
+            balance = due - cash[m];
+        }
+
+        var request = Request(CollateralFrom(1_000_000, cash), s => s.IoDeferredInterestAtClosing = 99_999.50);
+        request.Deal.Tranches[0].OriginalBalance = 900_000;
+        request.Deal.Tranches[1].OriginalBalance = 1_000_000;
+
+        var r = Ok(request);
+        var io = r.TrancheCashflows["IO"];
+        r.TrancheCashflows["A"][^1].Balance.Should().Be(0);
+        io[^1].AccumInterestShortfall.Should().Be(0);
+        io.Skip(2).Should().OnlyContain(c => c.Interest == 0 && c.Balance == 0, "the group retired in its second month");
     }
 
     [Fact]

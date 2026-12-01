@@ -23,6 +23,12 @@ namespace GraamFlows.Waterfall;
 ///     not pay. A period that breaks it by more than 1e-6 of the group's original collateral balance is a
 ///     modelling error and is refused. The tolerance is the offering documents': their rep lines tie to the
 ///     stated Trust Assets to within a few dollars, while the classes' faces are the stated amounts.
+///     <para>
+///         Once ΣPB balance + DIA opens a Distribution Date within that tolerance of zero, the group's regular
+///         classes are retired: they are paid what they still hold, the IO accrues nothing and its notional
+///         closes at zero, and the collateral's later cash is the Residual's. The equality is no longer
+///         checked: no regular class is outstanding to hold it.
+///     </para>
 /// </summary>
 public static class AccretingPassThroughPeriod
 {
@@ -50,7 +56,14 @@ public static class AccretingPassThroughPeriod
         if (!originalCollateral.TryGetValue(cfg.GroupNum, out var original))
             originalCollateral[cfg.GroupNum] = original = notional;
         var tolerance = Math.Max(0.01, 1e-6 * original);
-        Check(deal, cfg, date, "opens", pb.Sum(c => c.Balance) + dia, notional, tolerance);
+        // Retired: the principal-bearing classes and the DIA are within the tolerance of zero. The IO's rate
+        // is defined over them, so its Interest Accrual Amount is 0 (computed, it divides cents of collateral
+        // by about zero), and once they are paid no regular class is outstanding: what the collateral still
+        // pays is the Residual's. A line that terminates at its rate and never reaches a buyout decays to
+        // cents over decades, so its group retires long before its collateral does.
+        var retired = pb.Sum(c => c.Balance) + dia <= tolerance;
+        if (!retired)
+            Check(deal, cfg, date, "opens", pb.Sum(c => c.Balance) + dia, notional, tolerance);
 
         // The group's WACR: the classes' rate cap (collat_net_wac) and the IO's rate.
         var wacr = notional > 0 ? accrued / notional * 1200 : 0;
@@ -60,9 +73,10 @@ public static class AccretingPassThroughPeriod
         resetFormulas(period);
 
         var allTranches = dynGroup.DynamicClasses.SelectMany(dc => dc.DynamicTranches).ToList();
-        var pbIaa = pb.Select(c => c.Balance > 0 ? c.InterestDue(date, rateProvider, allTranches) : 0).ToList();
+        var pbIaa = pb.Select(c => !retired && c.Balance > 0 ? c.InterestDue(date, rateProvider, allTranches) : 0)
+            .ToList();
         var pbBalance = pb.Sum(c => c.Balance);
-        var ioIaa = io == null || pbBalance + dia <= 0
+        var ioIaa = io == null || retired
             ? 0
             : Math.Max(0, (accrued - pbIaa.Sum()) * notional / (pbBalance + dia));
         var totalIaa = pbIaa.Sum() + ioIaa;
@@ -81,9 +95,12 @@ public static class AccretingPassThroughPeriod
         dia += ioIaa - ioPaid;
         var remaining = Math.Max(0, cash - totalIaa * share);
 
-        // 2. Principal: the PB classes' share of what is left, pro rata on their balances.
+        // 2. Principal: the PB classes' share of what is left, pro rata on their balances; retired, all
+        // they still hold.
         pbBalance = pb.Sum(c => c.Balance);
-        var principal = pbBalance + dia > 0 ? Math.Min(pbBalance, remaining * pbBalance / (pbBalance + dia)) : 0;
+        var principal = retired
+            ? Math.Min(pbBalance, remaining)
+            : pbBalance + dia > 0 ? Math.Min(pbBalance, remaining * pbBalance / (pbBalance + dia)) : 0;
         if (principal > 0)
             foreach (var c in pb.Where(c => c.Balance > 0).ToList())
                 c.Pay(date, principal * c.Balance / pbBalance, 0);
@@ -92,11 +109,30 @@ public static class AccretingPassThroughPeriod
         // 3. The IO's Deferred Interest Amount, last.
         var diaPaid = Math.Min(remaining, dia);
         dia -= diaPaid;
+        remaining -= diaPaid;
         deferredInterest[cfg.GroupNum] = dia;
         if (io != null)
-            PayIo(io, date, notional, period.Balance, ioIaa, ioPaid, dia + diaPaid, diaPaid);
+            PayIo(io, date, notional, retired ? 0 : period.Balance, ioIaa, ioPaid, dia + diaPaid, diaPaid);
 
-        Check(deal, cfg, date, "closes", pb.Sum(c => c.Balance) + dia, period.Balance, tolerance);
+        // 4. What is left is the Residual's: "the proceeds of the disposition of any assets remaining …
+        // after the Class Principal Balance or Class Notional Balance of each Class of Regular Securities …
+        // has been reduced to zero".
+        if (remaining > 0)
+            PayResidual(dynGroup, date, remaining);
+
+        if (!retired)
+            Check(deal, cfg, date, "closes", pb.Sum(c => c.Balance) + dia, period.Balance, tolerance);
+    }
+
+    /// <summary>
+    ///     Cash no regular class is owed, booked to the group's Residual class as principal; with none, it is
+    ///     left, as any group's unclaimed cash is.
+    /// </summary>
+    private static void PayResidual(DynamicGroup dynGroup, DateTime date, double amount)
+    {
+        var residual = dynGroup.DynamicClasses.FirstOrDefault(dc => dc.IsResidual)?.DynamicTranches.FirstOrDefault();
+        if (residual != null)
+            residual.GetCashflow(date).UnscheduledPrincipal += amount;
     }
 
     private static DynamicClass Class(IDeal deal, DynamicGroup dynGroup, AccretingPassThroughConfig cfg, string name) =>
