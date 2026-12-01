@@ -19,7 +19,7 @@ namespace GraamFlows.Tests.Unit.Api;
 public class AccretingPassThroughFixtureTests
 {
     private const double Tolerance = 1e-6;
-    private const string LoanIndex = "Libor12M";
+    private const string LoanIndex = "Cmt1Y";
     private static readonly DateTime CutOff = new(2030, 1, 1);
     private static readonly DateTime FirstPayDate = new(2030, 2, 20);
 
