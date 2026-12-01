@@ -101,6 +101,9 @@ namespace GraamFlows.RulesEngine
         public double term_sofr_1m => _rateProvider.GetRate(MarketDataInstEnum.TermSofr1M, _cfDate);
         public double term_sofr_3m => _rateProvider.GetRate(MarketDataInstEnum.TermSofr3M, _cfDate);
         public double term_sofr_6m => _rateProvider.GetRate(MarketDataInstEnum.TermSofr6M, _cfDate);
+        public double term_sofr_12m => _rateProvider.GetRate(MarketDataInstEnum.TermSofr12M, _cfDate);
+        // One-Year CMT (#6690), for a coupon formula conditioned on it.
+        public double cmt_1y => _rateProvider.GetRate(MarketDataInstEnum.Cmt1Y, _cfDate);
 
         public void Reset(RulesResults rulesResults, List<TriggerValue> triggerResults, DynamicGroup dynGroup, PeriodCashflows periodCf, IEnumerable<DynamicClass> payRuleClass)
         {

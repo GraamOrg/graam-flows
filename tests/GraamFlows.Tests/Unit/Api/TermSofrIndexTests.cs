@@ -12,7 +12,8 @@ using Xunit;
 namespace GraamFlows.Tests.Unit.Api;
 
 /// <summary>
-///     graam-flows#178: Term SOFR of each tenor is its own index.
+///     graam-flows#178: Term SOFR of each tenor is its own index. #6690: so are 12-month Term SOFR and
+///     One-Year CMT, each tested against the other one-year rate (12-month LIBOR) at a different level.
 ///
 ///     A Term SOFR floater used to have nowhere to go but the nearest SOFR average, a different
 ///     rate: a forward-looking term rate against a trailing compounded average. Each test runs a
@@ -31,6 +32,9 @@ public class TermSofrIndexTests
         { "TermSofr1M", "Sofr30Avg", "term_sofr_1m" },
         { "TermSofr3M", "Sofr90Avg", "term_sofr_3m" },
         { "TermSofr6M", "Sofr180Avg", "term_sofr_6m" },
+        // The one-year indices (#6690), each against another one-year rate it must not be read as.
+        { "TermSofr12M", "Libor12M", "term_sofr_12m" },
+        { "Cmt1Y", "Libor12M", "cmt_1y" },
     };
 
     private static List<double[]> Flat(double rate) => new() { new[] { 0.0, rate } };
@@ -273,18 +277,20 @@ public class TermSofrIndexTests
         ((int)MarketDataInstEnum.TermSofr1M).Should().Be(23);
         ((int)MarketDataInstEnum.TermSofr3M).Should().Be(24);
         ((int)MarketDataInstEnum.TermSofr6M).Should().Be(25);
+        ((int)MarketDataInstEnum.Cmt1Y).Should().Be(26);
+        ((int)MarketDataInstEnum.TermSofr12M).Should().Be(27);
     }
 
     [Fact]
     public void A_term_sofr_tenor_the_engine_does_not_carry_still_fails_loudly()
     {
-        // No 12-month member: a request whose only curve names one is refused, naming it.
+        // No 24-month member: a request whose only curve names one is refused, naming it.
         var (deal, _) = DealWith(t => t.FloaterIndex = "TermSofr1M");
 
-        var result = Waterfall(deal, new Dictionary<string, List<double[]>> { ["TermSofr12M"] = Flat(TermLevel) });
+        var result = Waterfall(deal, new Dictionary<string, List<double[]>> { ["TermSofr24M"] = Flat(TermLevel) });
 
         var bad = result.Result.Should().BeOfType<BadRequestObjectResult>().Subject;
-        JsonSerializer.Serialize(bad.Value).Should().Contain("TermSofr12M");
-        MarketRateResolver.TryParseIndex("TermSofr12M", out _).Should().BeFalse();
+        JsonSerializer.Serialize(bad.Value).Should().Contain("TermSofr24M");
+        MarketRateResolver.TryParseIndex("TermSofr24M", out _).Should().BeFalse();
     }
 }

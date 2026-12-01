@@ -37,6 +37,8 @@ public class MarketData
     public double TermSofr1M { get; set; }
     public double TermSofr3M { get; set; }
     public double TermSofr6M { get; set; }
+    public double Cmt1Y { get; set; }
+    public double TermSofr12M { get; set; }
 
     [XmlIgnore] public Dictionary<MarketDataInstEnum, MarketDataQuote> Quotes { get; }
 
@@ -94,6 +96,10 @@ public class MarketData
                 return TermSofr3M;
             case MarketDataInstEnum.TermSofr6M:
                 return TermSofr6M;
+            case MarketDataInstEnum.Cmt1Y:
+                return Cmt1Y;
+            case MarketDataInstEnum.TermSofr12M:
+                return TermSofr12M;
             default:
                 throw new ArgumentException($"{mdInst} is not known!");
         }
@@ -192,6 +198,12 @@ public class MarketData
                 break;
             case MarketDataInstEnum.TermSofr6M:
                 TermSofr6M = value;
+                break;
+            case MarketDataInstEnum.Cmt1Y:
+                Cmt1Y = value;
+                break;
+            case MarketDataInstEnum.TermSofr12M:
+                TermSofr12M = value;
                 break;
             default:
                 throw new ArgumentException($"{mdInst} is not known!");
