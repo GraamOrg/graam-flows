@@ -195,10 +195,14 @@ public class NotionalWeightsTests
     }
 
     [Fact]
-    public void A_weight_on_a_collateral_reference_is_refused()
+    public void A_weight_on_a_collateral_reference_is_its_share_of_the_collateral()
     {
-        Refusal(Request("GROUP_1", new Dictionary<string, double> { ["GROUP_1"] = 0.5 }, PoolBalance * 0.5))
-            .Should().Contain("on 'GROUP_1', a collateral reference");
+        // "50% of the Trust Assets": the weight times the group's principal, as a class's (MixedNotionalTests).
+        var cf = Ok(Request("GROUP_1", new Dictionary<string, double> { ["GROUP_1"] = 0.5 }, PoolBalance * 0.5))
+            .TrancheCashflows;
+        var pool = Collateral(false).ToDictionary(r => r.CashflowDate, r => r.Balance);
+        foreach (var row in cf["X"])
+            row.Balance.Should().BeApproximately(0.5 * pool[row.CashflowDate], 0.01, $"{row.CashflowDate:yyyy-MM-dd}");
     }
 
     [Fact]

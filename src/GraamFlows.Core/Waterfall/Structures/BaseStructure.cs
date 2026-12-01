@@ -129,6 +129,78 @@ public abstract class BaseStructure : IWaterfall
         return (unscheduled * share, scheduled * share, loss * share);
     }
 
+    /// <summary>
+    ///     What a notional on a group's collateral is paid down this period at <paramref name="share" /> of it:
+    ///     the group's unscheduled principal with its recoveries, its scheduled principal, and its loss.
+    /// </summary>
+    protected static (double Unscheduled, double Scheduled, double Loss) GroupNotional(PeriodCashflows periodCf,
+        double share) =>
+        ((periodCf.UnscheduledPrincipal + periodCf.RecoveryPrincipal) * share, periodCf.ScheduledPrincipal * share,
+            periodCf.CollateralLoss * share);
+
+    /// <summary>A notional reference to a group's collateral: "GROUP_9".</summary>
+    private const string GroupNotionalPrefix = "GROUP_";
+
+    /// <summary>
+    ///     True when a stated notional names collateral with classes, or several groups' collateral
+    ///     ("GROUP_9,HA"): read only with a weight for each reference (<see cref="WeightedNotional" />).
+    ///     Subgroups alone are <see cref="IsSubgroupNotional" />'s.
+    /// </summary>
+    private static bool IsWeightedCollateralNotional(string? stated, IReadOnlyDictionary<string, double>? weights)
+    {
+        if (weights is not { Count: > 0 } || string.IsNullOrWhiteSpace(stated) || IsSubgroupNotional(stated))
+            return false;
+        return stated.Split(',').Select(r => r.Trim()).Any(r =>
+            r.StartsWith(GroupNotionalPrefix, StringComparison.Ordinal) ||
+            r.StartsWith(SubgroupNotionalPrefix, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    ///     What a notional on classes and collateral together, at a stated share of each
+    ///     (<c>notionalWeights</c>: "60% of the Group 9 Trust Assets and 10% of Class HA"), is paid down
+    ///     this period: the sum, over its references, of each one's weight times its principal (a class's,
+    ///     a group's collateral's as <see cref="GroupNotional" />, its own group's subgroups' as
+    ///     <see cref="SubgroupNotional" />), and its writedown the same way. A reference with no row
+    ///     this period is paid off and adds nothing.
+    /// </summary>
+    private static (double Unscheduled, double Scheduled, double Loss) WeightedNotional(
+        IReadOnlyList<DynamicGroup> dynGroups, IReadOnlyList<PeriodCashflows> periodCfs, DynamicClass notionalClass,
+        string stated, IReadOnlyDictionary<string, double> weights, DateTime cashflowDate)
+    {
+        var refs = stated.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        double unscheduled = 0, scheduled = 0, loss = 0;
+        foreach (var name in refs)
+        {
+            if (name.StartsWith(SubgroupNotionalPrefix, StringComparison.Ordinal))
+                continue;
+            if (name.StartsWith(GroupNotionalPrefix, StringComparison.Ordinal))
+            {
+                var periodCf = periodCfs.SingleOrDefault(p => p.GroupNum == name[GroupNotionalPrefix.Length..]);
+                if (periodCf == null)
+                    continue;
+                var (u, s, l) = GroupNotional(periodCf, weights[name]);
+                (unscheduled, scheduled, loss) = (unscheduled + u, scheduled + s, loss + l);
+                continue;
+            }
+
+            var dc = dynGroups.Select(g => g.ClassByName(name)).FirstOrDefault(c => c != null) ??
+                     throw new DealModelingException(notionalClass.DynamicGroup.Deal.DealName,
+                         $"Class '{notionalClass.Tranche.TrancheName}' states a notional that follows " +
+                         $"'{name}', which is not a class of this deal.");
+            var ccf = dc.GetCashflow(cashflowDate);
+            if (ccf == null)
+                continue;
+            unscheduled += ccf.UnscheduledPrincipal * weights[name];
+            scheduled += ccf.ScheduledPrincipal * weights[name];
+            loss += ccf.Writedown * weights[name];
+        }
+
+        if (SubgroupNotional(notionalClass.DynamicGroup, periodCfs, notionalClass, refs, cashflowDate) is { } subs)
+            (unscheduled, scheduled, loss) = (unscheduled + subs.Unscheduled, scheduled + subs.Scheduled,
+                loss + subs.Loss);
+        return (unscheduled, scheduled, loss);
+    }
+
     protected void PayNotionalClasses(DateTime cashflowDate, IEnumerable<DynamicGroup> dynGroups,
         IEnumerable<PeriodCashflows> periodCfs)
     {
@@ -214,23 +286,24 @@ public abstract class BaseStructure : IWaterfall
                     notionalClass.Writedown(cashflowDate, subs.Loss);
                 }
 
-                // pay notionals off of groups
-                var groupNotionals = notionals.Where(n => n.ToUpper().StartsWith("GROUP"))
-                    .Select(a => a.Replace("GROUP_", ""));
-                foreach (var groupNotional in groupNotionals)
+                // pay notionals off of groups: at the share of each the class states (notionalWeights, "60% of
+                // the Group 9 Trust Assets" beside its classes), or from the share of the group the notional
+                // began the period at, when it follows that group alone.
+                foreach (var reference in notionals.Where(n => n.ToUpper().StartsWith("GROUP")))
                 {
-                    var periodCf = periodCfs.SingleOrDefault(pcf => pcf.GroupNum == groupNotional);
+                    var periodCf = periodCfs.SingleOrDefault(pcf => pcf.GroupNum == reference.Replace("GROUP_", ""));
                     if (periodCf == null)
                         continue;
 
-                    proportion = notionalClass.BeginBalance(cashflowDate) / periodCf.BeginBalance;
+                    proportion = weights != null
+                        ? weights[reference]
+                        : notionalClass.BeginBalance(cashflowDate) / periodCf.BeginBalance;
                     if (double.IsNaN(proportion) || double.IsInfinity(proportion))
                         proportion = 0;
 
-                    notionalClass.Pay(cashflowDate,
-                        (periodCf.UnscheduledPrincipal + periodCf.RecoveryPrincipal) * proportion,
-                        periodCf.ScheduledPrincipal * proportion);
-                    notionalClass.Writedown(cashflowDate, periodCf.CollateralLoss * proportion);
+                    var (unscheduled, scheduled, loss) = GroupNotional(periodCf, proportion);
+                    notionalClass.Pay(cashflowDate, unscheduled, scheduled);
+                    notionalClass.Writedown(cashflowDate, loss);
                 }
             }
         }
@@ -288,8 +361,14 @@ public abstract class BaseStructure : IWaterfall
 
             double usp = 0, sp = 0, wd = 0;
             var stated = exchClass.DealStructure?.NotionalReference;
-            var notional = IsSubgroupNotional(stated) ? null : NotionalReferenceOf(groups, exchClass);
-            if (IsSubgroupNotional(stated))
+            var weighted = IsWeightedCollateralNotional(stated, exchClass.DealStructure?.NotionalWeights);
+            var notional = IsSubgroupNotional(stated) || weighted ? null : NotionalReferenceOf(groups, exchClass);
+            if (weighted)
+                // Classes and collateral together, each at its stated share ("60% of the Group 9 Trust
+                // Assets and 10% of Class HA"), as a notional class's on them is (PayNotionalClasses).
+                (usp, sp, wd) = WeightedNotional(groups, cfs, exchClass, stated!,
+                    exchClass.DealStructure!.NotionalWeights!, cashflowDate);
+            else if (IsSubgroupNotional(stated))
             {
                 // An interest-only exchange class whose notional the document states on subgroups'
                 // collateral ("100% of the Subgroup 6B and 6C Trust Assets"): it falls as their
