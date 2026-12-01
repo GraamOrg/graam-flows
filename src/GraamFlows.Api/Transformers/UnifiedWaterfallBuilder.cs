@@ -51,7 +51,8 @@ public static class UnifiedWaterfallBuilder
         if (classGroups.Count > 0)
             foreach (var (exchange, components) in exchangeComponents)
                 if (!classGroups.ContainsKey(exchange))
-                    classGroups[exchange] = ExchangeGroup(exchange, components, byName, classGroups);
+                    classGroups[exchange] = ExchangeGroup(exchange, components, byName, classGroups,
+                        PoolReferences(waterfall));
 
         return tranches.Select((t, idx) =>
         {
@@ -77,7 +78,7 @@ public static class UnifiedWaterfallBuilder
             if (payFrom == "Notional" && string.IsNullOrEmpty(exchangableTranche))
                 exchangableTranche = statedNotional ?? t.NotionalReference;
             var exchangeNotional = payFrom == "Exchange" && exchangeComponents.ContainsKey(t.TrancheName)
-                ? ExchangeNotional(t, byName)
+                ? ExchangeNotional(t, byName, PoolReferences(waterfall))
                 : null;
             var weights = NotionalWeightsOf(t, payFrom, payFrom == "Exchange" ? exchangeNotional : exchangableTranche);
             return new DealStructureDto
@@ -115,10 +116,10 @@ public static class UnifiedWaterfallBuilder
     ///     The share of each class a notional class follows (<see cref="TrancheDto.NotionalWeights" />),
     ///     checked against the classes it follows, or null when it states none: a class paid on a
     ///     notional, or an interest-only exchange class whose notional the document states apart
-    ///     from its components (<see cref="ExchangeNotional" />). Refused: weights on any other
-    ///     class, on a collateral reference ("GROUP_1", "SUBGROUP_1B"), a
-    ///     class it follows with no weight (never taken as 1), a weight on a class it does not
-    ///     follow, and a weight that is not a positive number.
+    ///     from its components (<see cref="ExchangeNotional" />). A collateral reference ("GROUP_1",
+    ///     "SUBGROUP_1B") takes a weight as a class does (<see cref="WeightedCollateralReferences" />).
+    ///     Refused: weights on any other class, a reference it follows with no weight (never taken as
+    ///     1), a weight on a reference it does not follow, and a weight that is not a positive number.
     /// </summary>
     private static Dictionary<string, double>? NotionalWeightsOf(TrancheDto t, string payFrom, string? followed)
     {
@@ -129,15 +130,6 @@ public static class UnifiedWaterfallBuilder
                 $"'{t.TrancheName}' states notionalWeights but is paid '{payFrom}', not on a notional " +
                 "it states.");
         var refs = (followed ?? "").Split(',').Select(r => r.Trim()).Where(r => r.Length > 0).ToList();
-        // Subgroups' collateral may be weighted, each subgroup at its own share ("71.43% of the
-        // Subgroup 9B and 82.14% of the Subgroup 9C Trust Assets"); a group's collateral may not.
-        if (!refs.All(IsSubgroupReference) &&
-            refs.FirstOrDefault(r => r.StartsWith("GROUP_", StringComparison.Ordinal) ||
-                                     r.StartsWith("SUBGROUP_", StringComparison.Ordinal)) is { } pool)
-            throw new InvalidOperationException(
-                $"'{t.TrancheName}' states notionalWeights on '{pool}', a collateral reference: a notional " +
-                "on a group's collateral follows it from the share it began the period at, and takes no " +
-                "weight. Only subgroups' collateral takes a weight for each.");
         var missing = refs.Where(r => !t.NotionalWeights.ContainsKey(r)).ToList();
         if (missing.Count > 0)
             throw new InvalidOperationException(
@@ -160,12 +152,52 @@ public static class UnifiedWaterfallBuilder
     private static bool IsSubgroupReference(string reference) =>
         reference.StartsWith("SUBGROUP_", StringComparison.Ordinal) && reference.Length > 9;
 
-    private static string? ExchangeNotional(TrancheDto t, IReadOnlyDictionary<string, TrancheDto> byName)
+    /// <summary>
+    ///     A notional on collateral at a stated share of each reference, with classes or with other
+    ///     collateral: a Ginnie Mae REMIC's "60% of the Group 9 Trust Assets and 10% of Class HA", or
+    ///     "45% of the Group 3 and 45% of the Group 4 Trust Assets". Returned as the references the engine
+    ///     reads, or null when the tranche states no weights, names no collateral, or names subgroups only
+    ///     (each read as before). The notional falls by the sum, over its references, of each one's weight
+    ///     times its principal: a class's, a group's collateral's, a subgroup's. Each reference is a class
+    ///     with principal, a collateral group of the deal or a subgroup, named once; that each has a weight
+    ///     is checked by <see cref="NotionalWeightsOf" />. Without weights a mix stays refused: one share
+    ///     of them all cannot carry it.
+    /// </summary>
+    private static string? WeightedCollateralReferences(TrancheDto t, IReadOnlyList<string> refs,
+        IReadOnlyDictionary<string, TrancheDto> byName, IReadOnlyCollection<string> poolReferences)
+    {
+        if (t.NotionalWeights is not { Count: > 0 } || refs.All(IsSubgroupReference) ||
+            !refs.Any(r => IsSubgroupReference(r) || poolReferences.Contains(r)))
+            return null;
+        if (refs.Distinct().Count() != refs.Count)
+            throw new InvalidOperationException(
+                $"'{t.TrancheName}' states a notional on '{t.NotionalReference}', which names a reference twice.");
+        foreach (var r in refs.Where(r => !IsSubgroupReference(r) && !poolReferences.Contains(r)))
+        {
+            if (!byName.TryGetValue(r, out var followed))
+                throw new InvalidOperationException(
+                    $"'{t.TrancheName}' states a notional that follows '{r}', which is not a tranche of " +
+                    $"this deal (names match exactly), a collateral group " +
+                    $"(\"{string.Join("\", \"", poolReferences)}\") or a subgroup (\"SUBGROUP_1B\").");
+            if (string.Equals(r, t.TrancheName, StringComparison.Ordinal) ||
+                string.Equals(followed.CashflowType, "IO", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(
+                    $"'{t.TrancheName}' states a notional that follows '{r}', which pays no principal, " +
+                    "so the notional would never amortize. A notional follows classes with principal.");
+        }
+
+        return string.Join(",", refs);
+    }
+
+    private static string? ExchangeNotional(TrancheDto t, IReadOnlyDictionary<string, TrancheDto> byName,
+        IReadOnlyCollection<string> poolReferences)
     {
         var refs = (t.NotionalReference ?? "").Split(',')
             .Select(r => r.Trim()).Where(r => r.Length > 0).ToList();
         if (refs.Count == 0 || !string.Equals(t.CashflowType, "IO", StringComparison.OrdinalIgnoreCase))
             return null;
+        if (WeightedCollateralReferences(t, refs, byName, poolReferences) is { } weighted)
+            return weighted;
         // On subgroups' collateral (a Ginnie Mae MX class's "100% of the Subgroup 6B and 6C Trust
         // Assets"): it falls as their balance does (BaseStructure.SubgroupNotional). Subgroups only,
         // each once; that its group's collateral states each is checked when the run reads its rows.
@@ -274,7 +306,8 @@ public static class UnifiedWaterfallBuilder
     ///             engine looks them up, that carry principal, or the collateral group alone
     ///             ("GROUP_1", the only group a unified waterfall builds). A name the engine cannot
     ///             find leaves the notional flat at its face; a list mixing classes and the group
-    ///             amortizes it twice.
+    ///             amortizes it twice, unless every reference states its weight
+    ///             (<see cref="WeightedCollateralReferences" />).
     ///         </item>
     ///     </list>
     /// </summary>
@@ -337,6 +370,8 @@ public static class UnifiedWaterfallBuilder
             throw new InvalidOperationException(
                 $"'{t.TrancheName}' states payFrom 'Notional' but names nothing its notional follows. " +
                 "State the classes (\"A1,A2\") or the collateral group (\"GROUP_1\") in notionalReference.");
+        if (WeightedCollateralReferences(t, refs, byName, poolReferences) is { } weighted)
+            return (stated, weighted);
         // Subgroups' collateral ("SUBGROUP_1B", or "SUBGROUP_3B,SUBGROUP_3C" for one percentage of
         // several subgroups' Trust Assets together; the collateral stated by subgroup): subgroups
         // only, as a group's is alone; that the collateral states each is checked when the run reads
@@ -463,19 +498,23 @@ public static class UnifiedWaterfallBuilder
     ///     MX class received for classes of two Security Groups).
     /// </summary>
     private static string ExchangeGroup(string exchange, string components,
-        IReadOnlyDictionary<string, TrancheDto> byName, IReadOnlyDictionary<string, string> classGroups)
+        IReadOnlyDictionary<string, TrancheDto> byName, IReadOnlyDictionary<string, string> classGroups,
+        IReadOnlyCollection<string> poolReferences)
     {
         var names = components.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .ToList();
         var onSubgroups = false;
-        if (byName.TryGetValue(exchange, out var t) && ExchangeNotional(t, byName) is { } notional)
+        if (byName.TryGetValue(exchange, out var t) && ExchangeNotional(t, byName, poolReferences) is { } notional)
         {
-            // Subgroups' collateral is its components' group's: it names no class.
-            onSubgroups = notional.Split(',').All(IsSubgroupReference);
-            if (!onSubgroups)
-                names.AddRange(notional.Split(','));
+            // Subgroups' collateral is its components' group's: it names no class. A group's collateral
+            // ("GROUP_9", weighted beside classes) is that group's.
+            var refs = notional.Split(',');
+            onSubgroups = refs.Any(IsSubgroupReference);
+            names.AddRange(refs.Where(r => !IsSubgroupReference(r)));
         }
-        var groups = names.Select(n => classGroups.GetValueOrDefault(n, MainGroup)).Distinct().ToList();
+        var groups = names.Select(n => poolReferences.Contains(n)
+            ? n["GROUP_".Length..]
+            : classGroups.GetValueOrDefault(n, MainGroup)).Distinct().ToList();
         if (onSubgroups && groups.Count != 1)
             throw new InvalidOperationException(
                 $"'{exchange}' states a notional on subgroups' collateral, and its components are in " +

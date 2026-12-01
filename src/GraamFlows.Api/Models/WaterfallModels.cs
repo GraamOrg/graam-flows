@@ -497,12 +497,15 @@ public class TrancheDto
     public string? NotionalReference { get; set; }
 
     /// <summary>
-    ///     A notional that follows its classes at different shares of each: the share of each class
-    ///     named in <see cref="NotionalReference" />, a fraction (0.611520076876 for 61.152%). The
-    ///     notional is paid down by the sum, over those classes, of its share times the class's
-    ///     principal (and written down the same way). Absent: the notional follows them at one
-    ///     share, its original over theirs. Every class named must have one; collateral references
-    ///     ("GROUP_1", "SUBGROUP_1B") take none.
+    ///     A notional that follows its references at different shares of each: the share of each class
+    ///     or collateral reference ("GROUP_9", "SUBGROUP_1B") named in <see cref="NotionalReference" />, a
+    ///     fraction (0.611520076876 for 61.152%). The notional is paid down by the sum, over those
+    ///     references, of its share times the reference's principal (a class's, a group's collateral's, a
+    ///     subgroup's), and written down the same way. Classes and collateral together ("60% of the Group 9
+    ///     Trust Assets and 10% of Class HA": "GROUP_9,HA" with {GROUP_9: 0.6, HA: 0.1}) are followed only
+    ///     with a weight for each. Absent: the notional follows its classes at one share, its original over
+    ///     theirs, or one group's or subgroups' collateral from the share it began the period at. Every
+    ///     reference named must have one; none is taken as 1.
     /// </summary>
     public Dictionary<string, double>? NotionalWeights { get; set; }
 
@@ -611,7 +614,7 @@ public class DealStructureDto
     public string? ExchangableTranche { get; set; }
     public string? ClassTags { get; set; }
 
-    /// <summary>The share of each class a notional follows (<see cref="TrancheDto.NotionalWeights" />).</summary>
+    /// <summary>The share of each reference a notional follows (<see cref="TrancheDto.NotionalWeights" />).</summary>
     public Dictionary<string, double>? NotionalWeights { get; set; }
 
     /// <summary>
