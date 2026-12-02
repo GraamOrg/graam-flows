@@ -50,7 +50,7 @@ public class TrancheCashflows : ICashflowStream
         {
             return Cashflows.Select(cf => (ICashflow)new CashflowStreamItem(cf.Key, cf.Value.TotalCashflow(),
                 cf.Value.IndexValue, cf.Value.TotalPrincipal(), cf.Value.Interest, cf.Value.Balance,
-                cf.Value.BeginBalance)).OrderBy(cf => cf.CashflowDate).ToList();
+                cf.Value.BeginBalance, cf.Value.PrepaymentPenalty)).OrderBy(cf => cf.CashflowDate).ToList();
         }
     }
 
@@ -84,7 +84,7 @@ public class TrancheCashflows : ICashflowStream
     private class CashflowStreamItem : ICashflow
     {
         public CashflowStreamItem(DateTime cfdate, double cf, double indexValue, double principal, double interest,
-            double balance, double prevBal)
+            double balance, double prevBal, double prepaymentPenalty)
         {
             CashflowDate = cfdate;
             Cashflow = cf;
@@ -93,6 +93,7 @@ public class TrancheCashflows : ICashflowStream
             Interest = interest;
             Balance = balance;
             PrevBalance = prevBal;
+            PrepaymentPenalty = prepaymentPenalty;
         }
 
         public DateTime CashflowDate { get; }
@@ -102,5 +103,6 @@ public class TrancheCashflows : ICashflowStream
         public double Principal { get; }
         public double Balance { get; }
         public double PrevBalance { get; }
+        public double PrepaymentPenalty { get; }
     }
 }

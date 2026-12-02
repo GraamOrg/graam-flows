@@ -323,7 +323,10 @@ public class Cashflow
 
         var accDays = CashFlowStream.DayCounter.DayCount(startAccPeriod, CashFlowStream.SettleDate);
         var accPeriod = CashFlowStream.DayCounter.DayCount(startAccPeriod, cfDate);
-        var interest = firstCashflow.Interest;
+        // The coupon's interest alone: a prepayment penalty paid with the first payment is cash to
+        // the holder, never interest that accrued before settlement (an IO paid its trust's
+        // penalties would otherwise be bought at a price scaled by them).
+        var interest = firstCashflow.Interest - firstCashflow.PrepaymentPenalty;
 
         var accAmt = (double)accDays / accPeriod * interest;
         var accPx = 100 * accAmt / CashFlowStream.Balance;

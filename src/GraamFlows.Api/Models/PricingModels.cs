@@ -16,6 +16,10 @@ public class CashflowEntryDto
     public double Principal { get; set; }
     public double Balance { get; set; }
     public double? IndexValue { get; set; } // for DM calc
+
+    // The part of Interest that is prepayment penalties (a waterfall tranche row's own field):
+    // counted in the cash, left out of the accrued interest. 0 when not sent.
+    public double PrepaymentPenalty { get; set; }
 }
 
 public class PricingParamsDto
