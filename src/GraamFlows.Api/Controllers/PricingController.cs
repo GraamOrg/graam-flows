@@ -2,6 +2,7 @@ using System.Diagnostics;
 using GraamFlows.Api.Models;
 using GraamFlows.Objects.DataObjects;
 using GraamFlows.Objects.TypeEnum;
+using GraamFlows.Util.Calender;
 using GraamFlows.Util.Calender.DayCounters;
 using GraamFlows.Util.TermStructure;
 using Microsoft.AspNetCore.Mvc;
@@ -191,12 +192,18 @@ public class PricingController : ControllerBase
         return new TermStructure(settleDate, interestRates);
     }
 
-    private static IDayCounter GetDayCounter(string dayCount)
+    /// <summary>
+    ///     A price's day count, read as the waterfall reads a class's: by <see cref="CalendarFactory" />
+    ///     first, so every name the waterfall knows prices on the same counter. "30/360 SIA" was missing
+    ///     from the switch below and fell to its Actual360 default, so a class accruing 30/360 SIA was
+    ///     discounted Actual/360 and its yield came out about 365/360 off. The switch now reads only
+    ///     the spellings the factory does not (spaces, "30360"), with its default unchanged.
+    /// </summary>
+    internal static IDayCounter GetDayCounter(string dayCount)
     {
-        // The waterfall reads a class's day count through CalendarFactory; a price must read it the
-        // same way. "30/360 SIA" (US securities: the last day of February is the 30th) was missing
-        // here, so it fell to the Actual360 default below and a class accruing 30/360 was
-        // discounted Actual/360: its yield off by about 365/360.
+        if (CalendarFactory.TryGetDayCounter(dayCount) is { } named)
+            return named;
+
         return dayCount.ToLower().Replace("/", "").Replace(" ", "") switch
         {
             "actual360" or "act360" => new Actual360(),

@@ -1,6 +1,7 @@
 using FluentAssertions;
 using GraamFlows.Api.Controllers;
 using GraamFlows.Api.Models;
+using GraamFlows.Util.Calender;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -93,5 +94,25 @@ public class PricingReadsThirty360SiaTests
         var firstPay = new DateTime(2028, 3, 20);
         Priced(Request(spelling, settle, firstPay)).Yield.Should()
             .Be(Priced(Request("30/360 SIA", settle, firstPay)).Yield);
+    }
+
+    [Fact]
+    public void EveryNameTheWaterfallReadsIsPricedOnTheSameCounter()
+    {
+        // The waterfall reads a class's day count through CalendarFactory; a name it knows that the
+        // pricing API did not fell to Actual/360 without a word. Any name added there is covered here.
+        CalendarFactory.DayCounterNames.Should().HaveCountGreaterThan(30);
+        foreach (var name in CalendarFactory.DayCounterNames)
+        foreach (var spelling in new[] { name, name.ToUpperInvariant() })
+            PricingController.GetDayCounter(spelling).GetType().Should()
+                .Be(CalendarFactory.GetDayCounter(spelling).GetType(), $"\"{spelling}\" is read by the waterfall");
+    }
+
+    [Fact]
+    public void ANameTheWaterfallDoesNotKnowIsStillRefusedThere()
+    {
+        var read = () => CalendarFactory.GetDayCounter("no such count");
+        read.Should().Throw<ArgumentException>();
+        CalendarFactory.TryGetDayCounter("no such count").Should().BeNull();
     }
 }
