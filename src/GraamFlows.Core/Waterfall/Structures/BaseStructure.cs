@@ -695,11 +695,19 @@ public abstract class BaseStructure : IWaterfall
         });
         if (Math.Abs(interest) < 1e-9)
             return;
+        // The part of that interest which is prepayment penalties, at the same proportions: it goes
+        // where the interest goes, so the class reports it apart as its components do (and it is
+        // left out of the class's accrued interest at settlement, as theirs is).
+        var penalty = components.Sum(c =>
+        {
+            var ccf = c.Tranche.GetCashflow(cashflowDate);
+            return ccf == null ? 0 : ccf.PrepaymentPenalty * c.Proportion;
+        });
 
         // Split what the components RECEIVED by this class's stated coupon, when it states one.
         if (rateProvider != null &&
             SplitExchangeInterestByStatedCoupon(exchClass, components, cashflowDate, rateProvider,
-                interest))
+                interest, penalty))
             return;
 
         var tranches = exchClass.DynamicTranches;
@@ -710,9 +718,9 @@ public abstract class BaseStructure : IWaterfall
         foreach (var dynTran in tranches)
         {
             var cf = dynTran.GetCashflow(cashflowDate);
-            cf.Interest += totalBal > 0.01
-                ? interest * (cf.BeginBalance / totalBal)
-                : interest / tranches.Count;
+            var part = totalBal > 0.01 ? cf.BeginBalance / totalBal : 1.0 / tranches.Count;
+            cf.Interest += interest * part;
+            cf.PrepaymentPenalty += penalty * part;
         }
     }
 
@@ -728,7 +736,7 @@ public abstract class BaseStructure : IWaterfall
 
     private static bool SplitExchangeInterestByStatedCoupon(DynamicClass exchClass,
         IReadOnlyList<(DynamicTranche Tranche, double Proportion)> components, DateTime cashflowDate,
-        IRateProvider rateProvider, double receivedInterest)
+        IRateProvider rateProvider, double receivedInterest, double receivedPenalty = 0)
     {
         var tranches = exchClass.DynamicTranches;
         if (tranches == null || tranches.Count == 0)
@@ -830,8 +838,9 @@ public abstract class BaseStructure : IWaterfall
             var dynTran = tranches[i];
             var cf = dynTran.GetCashflow(cashflowDate);
             var w = dynTran.TrancheBalance(cf) * coupons[i];
-            cf.Interest += receivedInterest * share *
-                           (ownWeight > 1e-9 ? w / ownWeight : 1.0 / tranches.Count);
+            var part = share * (ownWeight > 1e-9 ? w / ownWeight : 1.0 / tranches.Count);
+            cf.Interest += receivedInterest * part;
+            cf.PrepaymentPenalty += receivedPenalty * part;
             cf.Coupon = coupons[i];
             cf.EffectiveCoupon = coupons[i];
         }
