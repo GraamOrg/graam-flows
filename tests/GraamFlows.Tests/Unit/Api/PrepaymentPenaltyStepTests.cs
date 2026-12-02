@@ -192,4 +192,34 @@ public class PrepaymentPenaltyStepTests
             { "INTEREST", "PRINCIPAL_SCHEDULED", "PRINCIPAL_UNSCHEDULED", "PRINCIPAL_RECOVERY", "WRITEDOWN" };
         Refusal(Request(shares: AllToIo(), order: order)).Should().Contain("no PREPAYMENT_PENALTY step");
     }
+
+    [Fact]
+    public void An_Exchange_Class_Of_The_IO_Reports_Its_Share_Of_The_Penalties_It_Is_Paid()
+    {
+        // An MX class of half the IO: paid half its interest, coupon and penalties alike, and it says
+        // which part is penalties as the IO does, so its accrued interest at settlement is its coupon's.
+        var request = Request(shares: AllToIo());
+        request.Deal.Tranches.Add(new TrancheDto
+        {
+            TrancheName = "IX", ClassReference = "IX", OriginalBalance = Pool / 2, TrancheType = "Exchanged",
+            CashflowType = "IO", CouponType = "Fixed", FixedCoupon = 0, SubordinationOrder = 3,
+            FirstPayDate = FirstPayDate, PayFrequency = 12, PayDay = FirstPayDate.Day, DayCount = "30/360"
+        });
+        request.Deal.ExchangeShares = new List<ExchangeShareDto>
+        {
+            new()
+            {
+                ExchangeTranche = "IX",
+                Shares = new List<ExShareDto> { new() { TrancheName = "IO", ShareAmount = Pool / 2 } }
+            }
+        };
+        var cfs = Ok(request).TrancheCashflows;
+
+        for (var i = 0; i < 24; i++)
+        {
+            var label = $"period {i + 1}";
+            cfs["IX"][i].Interest.Should().BeApproximately(cfs["IO"][i].Interest / 2, 1e-6, label);
+            cfs["IX"][i].PrepaymentPenalty.Should().BeApproximately(Penalty(i) / 2, 1e-6, label);
+        }
+    }
 }

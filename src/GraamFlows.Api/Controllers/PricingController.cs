@@ -160,7 +160,8 @@ public class PricingController : ControllerBase
                 Balance = dto.Balance,
                 PrevBalance = prevBalance,
                 Cashflow = dto.Interest + dto.Principal,
-                IndexValue = dto.IndexValue ?? 0
+                IndexValue = dto.IndexValue ?? 0,
+                PrepaymentPenalty = dto.PrepaymentPenalty
             });
             prevBalance = dto.Balance;
         }
