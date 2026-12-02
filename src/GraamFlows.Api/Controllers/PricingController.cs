@@ -193,12 +193,17 @@ public class PricingController : ControllerBase
 
     private static IDayCounter GetDayCounter(string dayCount)
     {
+        // The waterfall reads a class's day count through CalendarFactory; a price must read it the
+        // same way. "30/360 SIA" (US securities: the last day of February is the 30th) was missing
+        // here, so it fell to the Actual360 default below and a class accruing 30/360 was
+        // discounted Actual/360: its yield off by about 365/360.
         return dayCount.ToLower().Replace("/", "").Replace(" ", "") switch
         {
             "actual360" or "act360" => new Actual360(),
             "actual365" or "act365" => new Actual365(),
             "30360" or "thirty360" => new Thirty360Us(),
             "30360us" => new Thirty360Us(),
+            "30360sia" or "thirty360sia" => new Thirty360Sia(),
             "30360e" or "30e360" => new Thirty360E(),
             "actualactual" or "actact" or "actualactualisda" => new ActualActualISDA(),
             _ => new Actual360()
