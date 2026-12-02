@@ -692,8 +692,9 @@ public static class UnifiedWaterfallBuilder
     /// </summary>
     /// <summary>
     ///     Refuse an ACCRETING_PASS_THROUGH the engine cannot run as stated: beside any other step, twice,
-    ///     with no principal-bearing class, a class named twice, an order other than PRO_RATA, or an IO with
-    ///     no Deferred Interest Amount at closing stated (it is never defaulted).
+    ///     with no principal-bearing class, a class named twice, a principalOrder other than PRO_RATA, a payOrder
+    ///     it cannot run (<see cref="ValidatePayOrder" />), or an IO with no Deferred Interest Amount at closing
+    ///     stated (it is never defaulted).
     /// </summary>
     private static void ValidateAccretingPassThrough(List<WaterfallStepDto> steps, string dealName)
     {
@@ -716,10 +717,15 @@ public static class UnifiedWaterfallBuilder
             throw new InvalidOperationException(
                 $"Deal {dealName}: {AccretingPassThrough} names {string.Join(", ", twice)} more than once.");
         var order = step.PrincipalOrder?.Trim().ToUpperInvariant();
-        if (order != null && order != "PRO_RATA")
+        if (order == "PAY_ORDER" && step.PayOrder == null)
+            throw new InvalidOperationException(
+                $"Deal {dealName}: {AccretingPassThrough} states principalOrder PAY_ORDER but no payOrder.");
+        if (order != null && order != "PRO_RATA" && order != "PAY_ORDER")
             throw new InvalidOperationException(
                 $"Deal {dealName}: {AccretingPassThrough} states principalOrder '{step.PrincipalOrder}'. Only PRO_RATA " +
-                "is modelled: no offering document read yet pays its principal-bearing classes otherwise.");
+                "or PAY_ORDER (with a payOrder: a group with no IO whose document pays its classes in an order).");
+        if (step.PayOrder != null)
+            ValidatePayOrder(step, classes, dealName);
         if (!string.IsNullOrWhiteSpace(step.IoClass) && step.IoDeferredInterestAtClosing == null)
             throw new InvalidOperationException(
                 $"Deal {dealName}: {AccretingPassThrough} names the IO {step.IoClass} but states no " +
@@ -730,6 +736,54 @@ public static class UnifiedWaterfallBuilder
         if (step.IoDeferredInterestAtClosing is { } dia && (!double.IsFinite(dia) || dia < 0))
             throw new InvalidOperationException(
                 $"Deal {dealName}: {AccretingPassThrough}'s ioDeferredInterestAtClosing must be at least 0, not {dia}.");
+    }
+
+    /// <summary>
+    ///     Refuse a payOrder the engine cannot run as stated: beside an IO (whose rate and Deferred Interest
+    ///     Amount are defined over one pro rata payment), without principalOrder PAY_ORDER, an entry paying neither
+    ///     INTEREST nor PRINCIPAL or no class, a class it does not name among principalClasses, or a class not
+    ///     paid its interest once and then its principal once.
+    /// </summary>
+    private static void ValidatePayOrder(WaterfallStepDto step, List<string> classes, string dealName)
+    {
+        var order = step.PayOrder!;
+        if (!string.IsNullOrWhiteSpace(step.IoClass))
+            throw new InvalidOperationException(
+                $"Deal {dealName}: {AccretingPassThrough} states a payOrder beside the IO {step.IoClass}: an IO's " +
+                "rate and Deferred Interest Amount are its group's interest and principal paid pro rata, once each.");
+        // principalOrder PAY_ORDER is stated beside it, so an engine that predates payOrder refuses the step
+        // by name rather than paying its classes pro rata.
+        if (step.PrincipalOrder?.Trim().ToUpperInvariant() != "PAY_ORDER")
+            throw new InvalidOperationException(
+                $"Deal {dealName}: {AccretingPassThrough} states a payOrder with principalOrder " +
+                $"'{step.PrincipalOrder ?? "(none)"}': state principalOrder PAY_ORDER beside it.");
+        var interestAt = new Dictionary<string, int>(StringComparer.Ordinal);
+        var principalAt = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < order.Count; i++)
+        {
+            var pays = order[i].Pays?.Trim().ToUpperInvariant();
+            var names = (order[i].Classes ?? new List<string>()).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+            if (pays is not ("INTEREST" or "PRINCIPAL") || names.Count == 0)
+                throw new InvalidOperationException(
+                    $"Deal {dealName}: {AccretingPassThrough}'s payOrder entry {i + 1} pays '{order[i].Pays}' to " +
+                    $"{(names.Count == 0 ? "no class" : string.Join(", ", names))}: each entry pays INTEREST or PRINCIPAL to its classes.");
+            var at = pays == "INTEREST" ? interestAt : principalAt;
+            foreach (var n in names)
+            {
+                if (!classes.Contains(n, StringComparer.Ordinal))
+                    throw new InvalidOperationException(
+                        $"Deal {dealName}: {AccretingPassThrough}'s payOrder pays {n}, which its principalClasses do not name.");
+                if (!at.TryAdd(n, i))
+                    throw new InvalidOperationException(
+                        $"Deal {dealName}: {AccretingPassThrough}'s payOrder pays {n} its {pays!.ToLowerInvariant()} twice.");
+            }
+        }
+
+        foreach (var n in classes)
+            if (!interestAt.TryGetValue(n, out var i) || !principalAt.TryGetValue(n, out var p) || p < i)
+                throw new InvalidOperationException(
+                    $"Deal {dealName}: {AccretingPassThrough}'s payOrder must pay {n} its interest and then its " +
+                    "principal, each once.");
     }
 
     /// <summary>
@@ -761,6 +815,9 @@ public static class UnifiedWaterfallBuilder
                 PrincipalClasses = step.PrincipalClasses!.Where(n => !string.IsNullOrWhiteSpace(n)).ToList(),
                 IoClass = string.IsNullOrWhiteSpace(step.IoClass) ? null : step.IoClass,
                 IoDeferredInterestAtClosing = step.IoDeferredInterestAtClosing ?? 0,
+                PayOrder = step.PayOrder?.Select(e => new AccretingPay(
+                    e.Pays.Trim().Equals("INTEREST", StringComparison.OrdinalIgnoreCase),
+                    e.Classes.Where(n => !string.IsNullOrWhiteSpace(n)).ToList())).ToList(),
             });
         }
 

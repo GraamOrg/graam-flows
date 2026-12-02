@@ -25,9 +25,19 @@ public record AccretingPassThroughConfig
     /// <summary>The principal-bearing classes, paid pro rata.</summary>
     public IReadOnlyList<string> PrincipalClasses { get; init; } = Array.Empty<string>();
 
+    /// <summary>
+    ///     With no IO, the order the group's cash pays its classes, when its document states one: each entry
+    ///     pays its classes' Interest Accrual Amounts (pro rata on them; the unpaid part accretes) or their
+    ///     principal (pro rata on their balances, until retired), from what is left. Null: the steps above.
+    /// </summary>
+    public IReadOnlyList<AccretingPay>? PayOrder { get; init; }
+
     /// <summary>The interest-only class whose notional is the collateral balance; null when none.</summary>
     public string? IoClass { get; init; }
 
     /// <summary>The IO's Deferred Interest Amount at closing (0 for a new group; a re-REMIC states it).</summary>
     public double IoDeferredInterestAtClosing { get; init; }
 }
+
+/// <summary>One entry of <see cref="AccretingPassThroughConfig.PayOrder" />: interest or principal to its classes.</summary>
+public record AccretingPay(bool Interest, IReadOnlyList<string> Classes);
