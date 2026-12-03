@@ -1155,6 +1155,16 @@ public class UnderlyingDealCashflowsDto
     public WaterfallSummaryDto Summary { get; set; } = new();
 }
 
+/// <summary>One entry of an ACCRETING_PASS_THROUGH's <see cref="WaterfallStepDto.PayOrder" />.</summary>
+public class AccretingPayDto
+{
+    /// <summary>INTEREST (its classes' Interest Accrual Amounts, pro rata on them) or PRINCIPAL (their balances, pro rata, until retired).</summary>
+    public string Pays { get; set; } = "";
+
+    /// <summary>The principal-bearing classes it pays.</summary>
+    public List<string> Classes { get; set; } = new();
+}
+
 /// <summary>
 ///     A single step in the waterfall execution order.
 ///     Step types: INTEREST, PRINCIPAL, WRITEDOWN, EXCESS
@@ -1170,8 +1180,20 @@ public class WaterfallStepDto
     /// <summary>ACCRETING_PASS_THROUGH: the principal-bearing classes it pays.</summary>
     public List<string>? PrincipalClasses { get; set; }
 
-    /// <summary>ACCRETING_PASS_THROUGH: how its principal is shared among them. PRO_RATA (the default).</summary>
+    /// <summary>
+    ///     ACCRETING_PASS_THROUGH: how its principal is shared among them. PRO_RATA (the default), or PAY_ORDER
+    ///     with a <see cref="PayOrder" /> (stated beside it so an engine that predates PayOrder refuses the step).
+    /// </summary>
     public string? PrincipalOrder { get; set; }
+
+    /// <summary>
+    ///     ACCRETING_PASS_THROUGH with no IO: the order its document pays its principal-bearing classes'
+    ///     interest and principal, when it is not one pro rata payment of each (a Ginnie Mae HECM REMIC's
+    ///     "Other Principal Bearing Classes": "1. Concurrently, to BA and BC, pro rata … 2. To BA, in reduction
+    ///     of its Class Principal Balance, until retired 3. To BC, …"). Each class is named once in an INTEREST
+    ///     entry and once in a later PRINCIPAL entry; principalOrder is PAY_ORDER.
+    /// </summary>
+    public List<AccretingPayDto>? PayOrder { get; set; }
 
     /// <summary>ACCRETING_PASS_THROUGH: the interest-only class whose notional is the group's collateral balance.</summary>
     public string? IoClass { get; set; }

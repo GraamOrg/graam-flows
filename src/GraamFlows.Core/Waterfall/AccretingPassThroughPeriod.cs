@@ -81,6 +81,18 @@ public static class AccretingPassThroughPeriod
             : Math.Max(0, (accrued - pbIaa.Sum()) * notional / (pbBalance + dia));
         var totalIaa = pbIaa.Sum() + ioIaa;
 
+        if (cfg.PayOrder is { } order)
+        {
+            // A group with no IO whose document pays its classes in an order: each entry, from what is left.
+            var remainingInOrder = PayInOrder(deal, dynGroup, cfg, order, pb, pbIaa, cash, date, rateProvider, allTranches);
+            deferredInterest[cfg.GroupNum] = 0;
+            if (remainingInOrder > 0)
+                PayResidual(dynGroup, date, remainingInOrder);
+            if (!retired)
+                Check(deal, cfg, date, "closes", pb.Sum(c => c.Balance), period.Balance, tolerance);
+            return;
+        }
+
         // 1. Interest, pro rata on the Interest Accrual Amounts; the unpaid part accretes.
         var share = totalIaa > 0 ? Math.Min(1, cash / totalIaa) : 0;
         for (var i = 0; i < pb.Count; i++)
@@ -122,6 +134,54 @@ public static class AccretingPassThroughPeriod
 
         if (!retired)
             Check(deal, cfg, date, "closes", pb.Sum(c => c.Balance) + dia, period.Balance, tolerance);
+    }
+
+    /// <summary>
+    ///     <see cref="AccretingPassThroughConfig.PayOrder" />: each entry, in order, from what is left. An interest
+    ///     entry pays min(left, its classes' Interest Accrual Amounts) pro rata on them, and each class's unpaid
+    ///     part is added to its principal; a principal entry pays min(left, their balances) pro rata on them.
+    ///     Returns what is left. A class paid nothing while one before it is outstanding accretes its whole
+    ///     Interest Accrual Amount (an accrual class), as the collateral accretes what it does not pay.
+    /// </summary>
+    private static double PayInOrder(IDeal deal, DynamicGroup dynGroup, AccretingPassThroughConfig cfg,
+        IReadOnlyList<AccretingPay> order, List<DynamicClass> pb, List<double> pbIaa, double cash, DateTime date,
+        IRateProvider rateProvider, List<DynamicTranche> allTranches)
+    {
+        var index = cfg.PrincipalClasses.Select((n, i) => (n, i)).ToDictionary(x => x.n, x => x.i, StringComparer.Ordinal);
+        var remaining = cash;
+        foreach (var entry in order)
+        {
+            var classes = entry.Classes.Select(n => index.TryGetValue(n, out var i)
+                ? i
+                : throw new DealModelingException(deal.DealName,
+                    $"Group {cfg.GroupNum}'s pay order names {n}, which its principal classes do not.")).ToList();
+            if (entry.Interest)
+            {
+                var due = classes.Sum(i => pbIaa[i]);
+                var paid = Math.Min(remaining, due);
+                var share = due > 0 ? paid / due : 0;
+                foreach (var i in classes)
+                {
+                    if (pb[i].Balance <= 0 && pbIaa[i] <= 0)
+                        continue;
+                    pb[i].PayInterest(null, date, pbIaa[i] * share, rateProvider, allTranches);
+                    Accrete(pb[i], date);
+                }
+
+                remaining -= paid;
+            }
+            else
+            {
+                var balance = classes.Sum(i => pb[i].Balance);
+                var principal = Math.Min(balance, remaining);
+                if (principal > 0)
+                    foreach (var i in classes.Where(i => pb[i].Balance > 0).ToList())
+                        pb[i].Pay(date, principal * pb[i].Balance / balance, 0);
+                remaining -= principal;
+            }
+        }
+
+        return Math.Max(0, remaining);
     }
 
     /// <summary>

@@ -240,10 +240,17 @@ public class AccretingPassThroughTests
     }
 
     [Fact]
-    public void A_sequential_principal_order_is_refused_until_a_document_states_one()
+    public void A_principal_order_other_than_pro_rata_is_refused_naming_the_pay_order()
     {
         Refusal(Request(Collateral(2.0), s => s.PrincipalOrder = "SEQUENTIAL"))
-            .Should().Contain("SEQUENTIAL").And.Contain("Only PRO_RATA");
+            .Should().Contain("SEQUENTIAL").And.Contain("Only PRO_RATA").And.Contain("payOrder");
+    }
+
+    [Fact]
+    public void A_pay_order_principal_order_with_no_pay_order_is_refused()
+    {
+        Refusal(Request(Collateral(2.0), s => s.PrincipalOrder = "PAY_ORDER"))
+            .Should().Contain("principalOrder PAY_ORDER but no payOrder");
     }
 
     [Fact]
@@ -272,5 +279,110 @@ public class AccretingPassThroughTests
         var rows = Collateral(2.0);
         rows[0].AccruedInterest = null;
         Refusal(Request(rows)).Should().Contain("states no accruedInterest");
+    }
+
+    /// <summary>
+    ///     A group with no IO and two classes at the collateral's 7.2% (a HECM REMIC's HWAC "Other Principal
+    ///     Bearing Classes"), A $600 and B $400, paid in the order <paramref name="order" /> states.
+    /// </summary>
+    private static WaterfallRequest InOrder(List<PeriodCashflowDto> rows, params (string pays, string[] classes)[] order)
+    {
+        var request = Request(rows, s =>
+        {
+            s.PrincipalClasses = new() { "A", "B" };
+            s.IoClass = null;
+            s.IoDeferredInterestAtClosing = null;
+            s.PrincipalOrder = "PAY_ORDER";
+            s.PayOrder = order.Select(o => new AccretingPayDto { Pays = o.pays, Classes = o.classes.ToList() }).ToList();
+        });
+        TrancheDto AtWacr(string name, double balance, int rank)
+        {
+            var t = Class(name, balance, "Fixed", rank);
+            t.FixedCoupon = Wacr;
+            return t;
+        }
+
+        request.Deal.Tranches = new() { AtWacr("A", 600, 0), AtWacr("B", 400, 1) };
+        return request;
+    }
+
+    [Fact]
+    public void Interest_pro_rata_then_principal_to_each_class_in_turn()
+    {
+        // "1. Concurrently, to BA and BC, pro rata … 2. To BA, … until retired 3. To BC, … until retired".
+        var r = Ok(InOrder(Collateral(2.0, 50.0),
+            ("INTEREST", new[] { "A", "B" }), ("PRINCIPAL", new[] { "A" }), ("PRINCIPAL", new[] { "B" })));
+        var a = r.TrancheCashflows["A"];
+        var b = r.TrancheCashflows["B"];
+
+        // Month 1 accrues 6.00 (A 3.60, B 2.40); its 2.00 pays a third of each, the rest accretes.
+        a[0].Interest.Should().BeApproximately(1.2, 1e-9);
+        b[0].Interest.Should().BeApproximately(0.8, 1e-9);
+        a[0].Balance.Should().BeApproximately(602.4, 1e-9);
+        b[0].Balance.Should().BeApproximately(401.6, 1e-9);
+        // Month 2: 1,004 accrues 6.024, paid in full; the other 43.976 is A's principal alone.
+        a[1].Interest.Should().BeApproximately(3.6144, 1e-9);
+        b[1].Interest.Should().BeApproximately(2.4096, 1e-9);
+        a[1].Balance.Should().BeApproximately(602.4 - 43.976, 1e-9);
+        b[1].Balance.Should().BeApproximately(401.6, 1e-9, "B is paid no principal while A is outstanding");
+    }
+
+    [Fact]
+    public void A_class_paid_after_another_accretes_its_whole_interest_while_that_one_is_outstanding()
+    {
+        // "1. To BA, up to the Class BA Interest Accrual Amount 2. To BA, in reduction of its Class Principal
+        // Balance, until retired 3. To BZ, up to the Class BZ Interest Accrual Amount 4. To BZ, …".
+        var r = Ok(InOrder(Collateral(2.0, 50.0, 1e9),
+            ("INTEREST", new[] { "A" }), ("PRINCIPAL", new[] { "A" }), ("INTEREST", new[] { "B" }),
+            ("PRINCIPAL", new[] { "B" })));
+        var a = r.TrancheCashflows["A"];
+        var b = r.TrancheCashflows["B"];
+
+        a[0].Interest.Should().BeApproximately(2.0, 1e-9);
+        a[0].Balance.Should().BeApproximately(601.6, 1e-9);
+        b[0].Interest.Should().BeApproximately(0, 1e-9);
+        b[0].Balance.Should().BeApproximately(402.4, 1e-9, "its 2.40 accretes");
+        a[1].Interest.Should().BeApproximately(3.6096, 1e-9);
+        a[1].Balance.Should().BeApproximately(601.6 - (50 - 3.6096), 1e-9);
+        b[1].Interest.Should().BeApproximately(0, 1e-9);
+        b[1].Balance.Should().BeApproximately(402.4 * 1.006, 1e-9);
+        (a[1].Balance + b[1].Balance).Should().BeApproximately(1004 + 6.024 - 50, 1e-9, "the classes are the collateral");
+        // The collateral pays off: A retires, then B is paid its interest and its balance.
+        a[2].Balance.Should().BeApproximately(0, 1e-9);
+        b[2].Balance.Should().BeApproximately(0, 1e-9);
+        b[2].Interest.Should().BeApproximately(402.4 * 1.006 * 0.006, 1e-9);
+    }
+
+    [Theory]
+    [InlineData("io", "beside the IO IO")]
+    [InlineData("pro rata", "PRO_RATA\\u0027: state principalOrder PAY_ORDER beside it")]
+    [InlineData("no order", "(none)\\u0027: state principalOrder PAY_ORDER beside it")]
+    [InlineData("principal first", "must pay B its interest and then its principal")]
+    [InlineData("unnamed", "pays C, which its principalClasses do not name")]
+    [InlineData("twice", "pays A its interest twice")]
+    [InlineData("neither", "payOrder entry 3 pays")]
+    public void A_pay_order_the_engine_cannot_run_as_stated_is_refused(string shape, string why)
+    {
+        var order = shape switch
+        {
+            "principal first" => new[] { ("INTEREST", new[] { "A" }), ("PRINCIPAL", new[] { "A", "B" }), ("INTEREST", new[] { "B" }) },
+            "unnamed" => new[] { ("INTEREST", new[] { "A", "B", "C" }), ("PRINCIPAL", new[] { "A", "B" }) },
+            "twice" => new[] { ("INTEREST", new[] { "A", "B" }), ("INTEREST", new[] { "A" }), ("PRINCIPAL", new[] { "A", "B" }) },
+            "neither" => new[] { ("INTEREST", new[] { "A", "B" }), ("PRINCIPAL", new[] { "A", "B" }), ("FEES", new[] { "A" }) },
+            _ => new[] { ("INTEREST", new[] { "A", "B" }), ("PRINCIPAL", new[] { "A" }), ("PRINCIPAL", new[] { "B" }) },
+        };
+        var request = InOrder(Collateral(2.0), order);
+        var step = request.Deal.UnifiedWaterfall!.Steps[0];
+        if (shape == "io")
+        {
+            step.IoClass = "IO";
+            step.IoDeferredInterestAtClosing = 0;
+        }
+
+        if (shape == "pro rata")
+            step.PrincipalOrder = "PRO_RATA";
+        if (shape == "no order")
+            step.PrincipalOrder = null;
+        Refusal(request).Should().Contain(why);
     }
 }
