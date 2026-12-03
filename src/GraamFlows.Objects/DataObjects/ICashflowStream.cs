@@ -24,6 +24,13 @@ public interface ICashflow
     double Principal { get; }
     double Balance { get; }
     double PrevBalance { get; }
+
+    /// <summary>
+    ///     The part of <see cref="Interest" /> that is prepayment penalties paid to the holder, not
+    ///     the coupon. Counted in the cash; left out of the accrued interest a buyer pays at
+    ///     settlement, which is the coupon's alone.
+    /// </summary>
+    double PrepaymentPenalty { get; }
 }
 
 public class CashflowStreamImpl : ICashflowStream
@@ -53,4 +60,5 @@ public class CashflowImpl : ICashflow
     public double Principal { get; set; }
     public double Balance { get; set; }
     public double PrevBalance { get; set; }
+    public double PrepaymentPenalty { get; set; }
 }
