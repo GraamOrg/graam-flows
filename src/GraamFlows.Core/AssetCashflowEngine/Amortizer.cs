@@ -131,7 +131,13 @@ public static class Amortizer
         var rawIndexMargin = assetData.IndexMargin;
         var rawLifeAdjustmentCap = assetData.LifeAdjustmentCap;
         var rawLifeAdjustmentFloor = assetData.LifeAdjustmentFloor;
-        var rawAdjustmentCap = assetData.AdjustmentCap;
+        var rawInitialAdjustmentCap = assetData.InitialAdjustmentCap;
+        var rawSubsequentAdjustmentCap = assetData.SubsequentAdjustmentCap;
+        var rawInitialAdjustmentFloor = assetData.InitialAdjustmentFloor;
+        var rawSubsequentAdjustmentFloor = assetData.SubsequentAdjustmentFloor;
+        var rawIndexLookbackRows = assetData.IndexLookbackRows;
+        var rawRateRounding = assetData.RateRounding;
+        var rawServiceFeeDollars = assetData.ServiceFeeDollars;
         var rawIOTerm = assetData.IOTerm;
         var rawBalloonAmortTerm = assetData.BalloonAmortizationTerm;
         var rawForbearanceAmt = assetData.ForbearanceAmt;
@@ -240,6 +246,8 @@ public static class Amortizer
             var adjustmentPeriod = rawAdjustmentPeriod[assetIndex];
             var initialAdjustmentPeriod = rawInitialAdjustmentPeriod[assetIndex];
             var currentAdjustmentPeriod = -1;
+            // The asset's first reset is still ahead of it: that reset takes the initial caps.
+            var firstResetAhead = false;
             var marketRates = rawIndexName[assetIndex] > 0 && allMarketRates != null
                 ? allMarketRates[rawIndexName[assetIndex]]
                 : null;
@@ -355,9 +363,12 @@ public static class Amortizer
                     if (initialAdjustmentPeriod > 0)
                     {
                         if (currentAdjustmentPeriod == -1)
-                            currentAdjustmentPeriod = age - 1 <= initialAdjustmentPeriod
+                        {
+                            firstResetAhead = age - 1 <= initialAdjustmentPeriod;
+                            currentAdjustmentPeriod = firstResetAhead
                                 ? initialAdjustmentPeriod - (age - 1)
                                 : adjustmentPeriod - (age - initialAdjustmentPeriod) % adjustmentPeriod;
+                        }
 
                         // An asset paid to its payment dates is fixed for each interest period: its
                         // coupon resets ON a payment date, so in the row after a payment row (the
@@ -371,11 +382,36 @@ public static class Amortizer
                             currentAdjustmentPeriod = adjustmentPeriod;
 
                             var prevRate = annRatePct;
-                            var indexRate = marketRates != null && period > 0 ? marketRates[period - 1] : 0;
+                            // The index is read the stated lookback before the reset; unstated, the
+                            // previous row's (and none on the first row), as before the field.
+                            var lookbackRows = rawIndexLookbackRows[assetIndex];
+                            var indexRate = lookbackRows < 0
+                                ? (marketRates != null && period > 0 ? marketRates[period - 1] : 0)
+                                : (marketRates != null ? marketRates[Math.Max(period - lookbackRows, 0)] : 0);
                             var mortgageRate = rawIndexMargin[assetIndex] + indexRate;
 
-                            if (mortgageRate - prevRate > rawAdjustmentCap[assetIndex])
-                                mortgageRate = prevRate + rawAdjustmentCap[assetIndex];
+                            var rounding = rawRateRounding[assetIndex];
+                            if (rounding > 0)
+                                mortgageRate = Math.Round(mortgageRate / rounding, MidpointRounding.AwayFromZero) *
+                                               rounding;
+
+                            // A hybrid ARM's first reset has its own caps (initial vs subsequent), and
+                            // each limits a fall as well as a rise. Unstated, every reset takes the
+                            // periodic cap and a fall is limited only by the life floor.
+                            var isFirstReset = firstResetAhead;
+                            firstResetAhead = false;
+                            var riseCap = isFirstReset
+                                ? rawInitialAdjustmentCap[assetIndex]
+                                : rawSubsequentAdjustmentCap[assetIndex];
+                            var fallCap = isFirstReset
+                                ? rawInitialAdjustmentFloor[assetIndex]
+                                : rawSubsequentAdjustmentFloor[assetIndex];
+
+                            if (mortgageRate - prevRate > riseCap)
+                                mortgageRate = prevRate + riseCap;
+
+                            if (prevRate - mortgageRate > fallCap)
+                                mortgageRate = prevRate - fallCap;
 
                             if (mortgageRate > rawLifeAdjustmentCap[assetIndex])
                                 mortgageRate = rawLifeAdjustmentCap[assetIndex];
@@ -596,6 +632,13 @@ public static class Amortizer
                 var periodServiceFee = (beginBalance + forbearanceAmt) * (accruesActual360
                     ? rawServiceFee[assetIndex] / 100.0 * actual360Fractions![period]
                     : serviceFee);
+                // A dollar fee per loan (IAsset.ServiceFeeAmount) on the loans still outstanding (the
+                // survival factor, dqFactor), capped at the interest the period pays after the percent
+                // fee. It joins the servicing fee, so it comes off net interest as that fee does.
+                var feeDollars = rawServiceFeeDollars[assetIndex];
+                if (feeDollars > 0)
+                    periodServiceFee += Math.Min(feeDollars * monthsPerPeriod * dqFactor,
+                        Math.Max(interest - periodServiceFee, 0.0));
                 unadvPrincipal = schedPrinMdr * del * (1 - delAdvPrin);
                 unadvInterest = (interest - periodServiceFee) * del * (1 - delAdvInt);
 

@@ -39,6 +39,13 @@ public class AssetDataArrays
         LifeAdjustmentCap = new double[AssetCount];
         LifeAdjustmentFloor = new double[AssetCount];
         AdjustmentCap = new double[AssetCount];
+        InitialAdjustmentCap = new double[AssetCount];
+        SubsequentAdjustmentCap = new double[AssetCount];
+        InitialAdjustmentFloor = new double[AssetCount];
+        SubsequentAdjustmentFloor = new double[AssetCount];
+        IndexLookbackRows = new int[AssetCount];
+        RateRounding = new double[AssetCount];
+        ServiceFeeDollars = new double[AssetCount];
 
         IOTerm = new int[AssetCount];
         BalloonAmortizationTerm = new int[AssetCount];
@@ -90,6 +97,21 @@ public class AssetDataArrays
             LifeAdjustmentCap[i] = asset.LifeAdjustmentCap ?? 100.0;
             LifeAdjustmentFloor[i] = asset.LifeAdjustmentFloor ?? 0.0;
             AdjustmentCap[i] = asset.AdjustmentCap ?? 100.0;
+            // The initial and subsequent terms each win where they are stated and fall back to the
+            // periodic one, whose meaning never changes; an unstated limit downward is none. An asset
+            // that sends only AdjustmentCap resets exactly as it did before these fields.
+            InitialAdjustmentCap[i] = asset.InitialAdjustmentCap ?? AdjustmentCap[i];
+            SubsequentAdjustmentCap[i] = asset.SubsequentAdjustmentCap ?? AdjustmentCap[i];
+            var adjustmentFloor = asset.AdjustmentFloor ?? 100.0;
+            InitialAdjustmentFloor[i] = asset.InitialAdjustmentFloor ?? adjustmentFloor;
+            SubsequentAdjustmentFloor[i] = asset.SubsequentAdjustmentFloor ?? adjustmentFloor;
+            IndexLookbackRows[i] = asset.IndexLookbackDays is { } days
+                ? (int)Math.Ceiling(days / DaysPerMonth)
+                : -1;
+            RateRounding[i] = asset.RateRounding ?? 0.0;
+            ServiceFeeDollars[i] = asset.ServiceFeeAmount is > 0
+                ? asset.ServiceFeeAmount.Value * (asset.LoanCount ?? 1.0)
+                : 0.0;
 
             IOTerm[i] = asset.IOTerm ?? 0;
             BalloonAmortizationTerm[i] = asset.BalloonAmortizationTerm ?? 0;
@@ -174,6 +196,42 @@ public class AssetDataArrays
     public double[] LifeAdjustmentCap { get; }
     public double[] LifeAdjustmentFloor { get; }
     public double[] AdjustmentCap { get; }
+
+    /// <summary>The rise cap at the first reset (<see cref="IAsset.InitialAdjustmentCap" />), else <see cref="AdjustmentCap" />.</summary>
+    public double[] InitialAdjustmentCap { get; }
+
+    /// <summary>The rise cap at every later reset (<see cref="IAsset.SubsequentAdjustmentCap" />), else <see cref="AdjustmentCap" />.</summary>
+    public double[] SubsequentAdjustmentCap { get; }
+
+    /// <summary>
+    ///     The most the rate may fall at the first reset (<see cref="IAsset.InitialAdjustmentFloor" />), else
+    ///     <see cref="IAsset.AdjustmentFloor" />; 100 = no limit.
+    /// </summary>
+    public double[] InitialAdjustmentFloor { get; }
+
+    /// <summary>
+    ///     The most the rate may fall at every later reset (<see cref="IAsset.SubsequentAdjustmentFloor" />),
+    ///     else <see cref="IAsset.AdjustmentFloor" />; 100 = no limit.
+    /// </summary>
+    public double[] SubsequentAdjustmentFloor { get; }
+
+    /// <summary>
+    ///     How many rows before a reset its index is read (<see cref="IAsset.IndexLookbackDays" />); -1 when
+    ///     unstated, which reads the previous row's index as before the field.
+    /// </summary>
+    public int[] IndexLookbackRows { get; }
+
+    /// <summary>The increment a reset rate is rounded to (<see cref="IAsset.RateRounding" />); 0 = not rounded.</summary>
+    public double[] RateRounding { get; }
+
+    /// <summary>
+    ///     The asset's dollar servicing fee per month with every loan outstanding:
+    ///     <see cref="IAsset.ServiceFeeAmount" /> x <see cref="IAsset.LoanCount" />; 0 = none.
+    /// </summary>
+    public double[] ServiceFeeDollars { get; }
+
+    /// <summary>The average month in days, for <see cref="IAsset.IndexLookbackDays" />.</summary>
+    public const double DaysPerMonth = 365.25 / 12.0;
 
     // IO and forbearance
     public int[] IOTerm { get; }

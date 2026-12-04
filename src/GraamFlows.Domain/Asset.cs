@@ -61,6 +61,24 @@ public class Asset : IAsset
 
     [Database("Arm_Adjustment_Cap")] public double? AdjustmentCap { get; set; }
 
+    public double? InitialAdjustmentCap { get; set; }
+
+    public double? SubsequentAdjustmentCap { get; set; }
+
+    public double? AdjustmentFloor { get; set; }
+
+    public double? InitialAdjustmentFloor { get; set; }
+
+    public double? SubsequentAdjustmentFloor { get; set; }
+
+    public int? IndexLookbackDays { get; set; }
+
+    public double? RateRounding { get; set; }
+
+    public double? ServiceFeeAmount { get; set; }
+
+    public double? LoanCount { get; set; }
+
     [Database("Arm_Life_Adjustment_Cap")] public double? LifeAdjustmentCap { get; set; }
 
     [Database("Arm_Life_Adjustment_Floor")]

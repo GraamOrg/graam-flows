@@ -133,7 +133,15 @@ internal static class AssumptionsFactory
             return PrepaymentTypeEnum.CPY;
         if (string.Equals(value, "PSA", StringComparison.OrdinalIgnoreCase))
             return PrepaymentTypeEnum.PSA;
-        return PrepaymentTypeEnum.CPR;
+        if (string.IsNullOrEmpty(value) || string.Equals(value, "CPR", StringComparison.OrdinalIgnoreCase))
+            return PrepaymentTypeEnum.CPR;
+        // An unknown convention used to run as CPR, so a run asked for in a convention the engine does
+        // not model answered as if it had been asked for CPR. Every path that builds assumptions comes
+        // through here (the waterfall's reinvestment assumptions are not validated first), so refuse it
+        // here, by name.
+        throw new ArgumentException(
+            $"assumptions.prepaymentType = \"{prepaymentType}\" is not a recognized prepayment convention. " +
+            "Use \"CPR\", \"ABS\", \"SMM\", \"CPY\" or \"PSA\", or omit the field to get CPR.");
     }
 
     /// <summary>See <see cref="ParsePrepaymentType"/> for why the trim is paired.</summary>

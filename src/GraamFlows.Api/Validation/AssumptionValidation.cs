@@ -458,11 +458,10 @@ public static class AssumptionValidation
     /// Recognize the declared prepayment convention, returning <c>null</c> for a
     /// string the engine does not model.
     ///
-    /// This is deliberately stricter than
-    /// <c>CalcCollateralController.ParsePrepaymentType</c>, which falls back to CPR for
-    /// ANY unrecognized string — so "PSA" or "PercentCPR" used to be modelled silently
-    /// as CPR. A census of both consumer repos (graam-harmony, graam-web) for
-    /// graam-harmony #4476 found every value actually sent is CPR, ABS or SMM, or the
+    /// <c>AssumptionsFactory.ParsePrepaymentType</c> refuses the same strings (it once
+    /// fell back to CPR for ANY unrecognized one, so "PercentCPR" was modelled silently
+    /// as CPR); this check words the refusal with the units of every field. A census
+    /// of both consumer repos (graam-harmony, graam-web) for graam-harmony #4476 found every value actually sent is CPR, ABS or SMM, or the
     /// field omitted, so rejecting the rest breaks no live caller and turns a silent
     /// mis-model into an answerable error.
     ///
