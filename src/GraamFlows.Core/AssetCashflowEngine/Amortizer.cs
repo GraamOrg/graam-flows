@@ -652,7 +652,14 @@ public static class Amortizer
                 //   ABS : rate · original balance, capped at the balance left after
                 //         scheduled principal and defaults (dollar-based auto-ABS,
                 //         capacity-limited so defaults take priority).
-                //   SMM : smm · (schedBal − schedPrin).
+                //   SMM : smm · (schedBal − schedPrin), capped at what the period's default and
+                //         scheduled principal leave: min(smm · (b − sched), b − default − sched·(1 − mdr)).
+                //         The cap binds only when smm > 1 − mdr (a 100% prepayment month, e.g. a
+                //         hybrid ARM paid in full at its reset), where the uncapped prepay would pay
+                //         out the period's defaulted balance a second time as principal. Measured
+                //         against the reference engine at SMM 50 / 99.5 / 99.8 / 100%: the month keeps
+                //         its default and prepays the rest, so scheduled + prepaid + defaulted equals
+                //         the beginning balance exactly.
                 double unschedPrin;
                 if (absTime != null)
                 {
@@ -662,7 +669,7 @@ public static class Amortizer
                 }
                 else
                 {
-                    unschedPrin = smm * balPost;
+                    unschedPrin = Math.Min(smm * balPost, Math.Max(schedBal - defPrin - schedPrinMdr, 0.0));
                 }
                 var unscheduledPrincipal = unschedPrin;
                 // The penalty is on the voluntary prepayment only: the rate's principal, struck here
