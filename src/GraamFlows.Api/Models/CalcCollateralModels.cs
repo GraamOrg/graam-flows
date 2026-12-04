@@ -173,7 +173,44 @@ public class AssetDto
     public double IndexMargin { get; set; }
     public double? LifeAdjustmentCap { get; set; }
     public double? LifeAdjustmentFloor { get; set; }
+    /// <summary>
+    ///     The most the rate may rise at a reset, in percentage points: every reset after the first when
+    ///     <see cref="InitialAdjustmentCap" /> is sent, otherwise every reset.
+    /// </summary>
     public double? AdjustmentCap { get; set; }
+
+    /// <summary>The most the rate may rise at the FIRST reset (a hybrid ARM's initial cap), in percentage points.</summary>
+    public double? InitialAdjustmentCap { get; set; }
+
+    /// <summary>
+    ///     The most the rate may FALL at a reset, in percentage points (positive): every reset after the
+    ///     first when <see cref="InitialAdjustmentFloor" /> is sent, otherwise every reset. Absent: only
+    ///     <see cref="LifeAdjustmentFloor" /> limits a fall.
+    /// </summary>
+    public double? AdjustmentFloor { get; set; }
+
+    /// <summary>The most the rate may fall at the FIRST reset, in percentage points (positive).</summary>
+    public double? InitialAdjustmentFloor { get; set; }
+
+    /// <summary>
+    ///     How many days before a reset its index is read (rounded up to whole months of 365.25 / 12
+    ///     days). Absent: the index of the month before the reset.
+    /// </summary>
+    public int? IndexLookbackDays { get; set; }
+
+    /// <summary>The increment index + margin is rounded to (nearest) before the caps, e.g. 0.125. Absent: not rounded.</summary>
+    public double? RateRounding { get; set; }
+
+    /// <summary>
+    ///     A servicing fee in DOLLARS per loan per month (40 = $40), capped each period at the asset's
+    ///     interest after its percent <see cref="ServiceFee" />, charged on <see cref="LoanCount" /> loans
+    ///     times the asset's survival factor. It comes off net interest as <see cref="ServiceFee" /> does.
+    ///     Any asset type.
+    /// </summary>
+    public double? ServiceFeeAmount { get; set; }
+
+    /// <summary>How many loans the asset represents (a rep line's count), for <see cref="ServiceFeeAmount" />. Absent: 1.</summary>
+    public double? LoanCount { get; set; }
 
     // IO-specific fields
     public bool IsIO { get; set; }
@@ -425,6 +462,20 @@ public class CalcCollateralResponse
     ///     rows carry no penalty.
     /// </summary>
     public List<string> PrepaymentPenaltyAssetIds { get; set; } = new();
+
+    /// <summary>
+    ///     The assets charged a dollar servicing fee per loan (<see cref="AssetDto.ServiceFeeAmount" />).
+    ///     Present on every successful response, so a caller that sent the field reads whether it ran.
+    /// </summary>
+    public List<string> ServiceFeeAmountAssetIds { get; set; } = new();
+
+    /// <summary>
+    ///     The ARM assets that sent any of the reset terms <see cref="AssetDto.InitialAdjustmentCap" />,
+    ///     <see cref="AssetDto.AdjustmentFloor" />, <see cref="AssetDto.InitialAdjustmentFloor" />,
+    ///     <see cref="AssetDto.IndexLookbackDays" /> or <see cref="AssetDto.RateRounding" />. Present on
+    ///     every successful response, so a caller that sent them reads whether they ran.
+    /// </summary>
+    public List<string> ArmResetTermsAssetIds { get; set; } = new();
 }
 
 public class SeverityResolutionDto

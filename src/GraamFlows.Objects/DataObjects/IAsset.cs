@@ -90,7 +90,60 @@ public interface IAsset
     double IndexMargin { get; set; }
     double? LifeAdjustmentCap { get; set; }
     double? LifeAdjustmentFloor { get; set; }
+    /// <summary>
+    ///     The most an ARM's rate may RISE at a reset, in percentage points. When
+    ///     <see cref="InitialAdjustmentCap" /> is stated this is the cap on every reset after the first;
+    ///     otherwise it caps every reset, the first included. Null: no periodic cap upward.
+    /// </summary>
     double? AdjustmentCap { get; set; }
+
+    /// <summary>
+    ///     The most an ARM's rate may rise at its FIRST reset, in percentage points (a hybrid ARM's
+    ///     initial cap). Null: the first reset takes <see cref="AdjustmentCap" />.
+    /// </summary>
+    double? InitialAdjustmentCap { get; set; }
+
+    /// <summary>
+    ///     The most an ARM's rate may FALL at a reset, in percentage points (a positive number). When
+    ///     <see cref="InitialAdjustmentFloor" /> is stated this limits every reset after the first;
+    ///     otherwise every reset. Null: no periodic limit downward (only the life floor).
+    /// </summary>
+    double? AdjustmentFloor { get; set; }
+
+    /// <summary>
+    ///     The most an ARM's rate may fall at its FIRST reset, in percentage points (a positive number).
+    ///     Null: the first reset takes <see cref="AdjustmentFloor" />.
+    /// </summary>
+    double? InitialAdjustmentFloor { get; set; }
+
+    /// <summary>
+    ///     How many days before a reset its index is read. Converted to projection rows at an average
+    ///     month (365.25 / 12 days), rounded up: 1 to 30 days reads the previous row's index, 31 to 60
+    ///     two rows back, 0 the reset row's own. Null: the previous row's index (as before the field).
+    /// </summary>
+    int? IndexLookbackDays { get; set; }
+
+    /// <summary>
+    ///     The increment index + margin is rounded to, to the nearest, before the caps apply (0.125 for
+    ///     "the nearest one-eighth of one percentage point"). Null or 0: not rounded.
+    /// </summary>
+    double? RateRounding { get; set; }
+
+    /// <summary>
+    ///     A servicing fee in DOLLARS per loan per month, capped each period at the interest the asset
+    ///     pays (after its percent <see cref="ServiceFee" />). Charged on the loans still outstanding:
+    ///     <see cref="LoanCount" /> times the asset's survival factor (its performing balance over its
+    ///     scheduled balance). It is part of the period's servicing fee, so it comes off net interest
+    ///     exactly as <see cref="ServiceFee" /> does. Null or 0: no dollar fee.
+    /// </summary>
+    double? ServiceFeeAmount { get; set; }
+
+    /// <summary>
+    ///     How many loans the asset represents (a rep line's loan count), for
+    ///     <see cref="ServiceFeeAmount" />. Null: 1.
+    /// </summary>
+    double? LoanCount { get; set; }
+
     bool IsIO { get; set; }
     int? IOTerm { get; set; }
 

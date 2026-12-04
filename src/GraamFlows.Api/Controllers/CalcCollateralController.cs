@@ -194,6 +194,14 @@ public class CalcCollateralController : ControllerBase
                 .Where(a => a.PrepaymentPenalties is { Count: > 0 })
                 .Select(a => a.AssetId ?? a.AssetName)
                 .ToList();
+            response.ServiceFeeAmountAssetIds = assets
+                .Where(a => a.ServiceFeeAmount is > 0)
+                .Select(a => a.AssetId ?? a.AssetName)
+                .ToList();
+            response.ArmResetTermsAssetIds = assets
+                .Where(a => a.InterestRateType == InterestRateType.ARM && HasArmResetTerms(a))
+                .Select(a => a.AssetId ?? a.AssetName)
+                .ToList();
 
             stopwatch.Stop();
             _logger.LogInformation("CalcCollateral completed: {CashflowCount} cashflows, {TotalPeriods} periods, elapsed {ElapsedMs}ms",
@@ -409,6 +417,8 @@ public class CalcCollateralController : ControllerBase
             CurrentBalance = dto.CurrentBalance,
             BalanceAtIssuance = dto.CurrentBalance, // Default to current balance if not specified
             ServiceFee = dto.ServiceFee,
+            ServiceFeeAmount = dto.ServiceFeeAmount,
+            LoanCount = dto.LoanCount,
             DebtService = dto.DebtService,
             GroupNum = dto.GroupNum,
             AccrualBasis = AccrualBasisParser.Parse(dto.DayCount),
@@ -440,13 +450,49 @@ public class CalcCollateralController : ControllerBase
             asset.InitialRate = dto.InitialRate;
             asset.IndexMargin = dto.IndexMargin;
             asset.AdjustmentCap = dto.AdjustmentCap;
+            asset.InitialAdjustmentCap = dto.InitialAdjustmentCap;
+            asset.AdjustmentFloor = dto.AdjustmentFloor;
+            asset.InitialAdjustmentFloor = dto.InitialAdjustmentFloor;
+            asset.IndexLookbackDays = dto.IndexLookbackDays;
+            asset.RateRounding = dto.RateRounding;
             asset.LifeAdjustmentCap = dto.LifeAdjustmentCap;
             asset.LifeAdjustmentFloor = dto.LifeAdjustmentFloor;
 
             if (!string.IsNullOrEmpty(dto.IndexName)) asset.IndexName = Enum.Parse<MarketDataInstEnum>(dto.IndexName);
         }
 
+        CheckAssetTerms(dto);
         return asset;
+    }
+
+    private static bool HasArmResetTerms(IAsset a) =>
+        a.InitialAdjustmentCap != null || a.AdjustmentFloor != null || a.InitialAdjustmentFloor != null ||
+        a.IndexLookbackDays != null || a.RateRounding is > 0;
+
+    /// <summary>
+    ///     Refuse, by asset and field, a reset term or dollar fee the engine cannot read: a negative cap
+    ///     or fee would move the rate or the interest the wrong way rather than limit it.
+    /// </summary>
+    private static void CheckAssetTerms(AssetDto dto)
+    {
+        var name = dto.AssetId ?? dto.AssetName;
+        void NonNegative(double? value, string field)
+        {
+            if (value is { } v && (double.IsNaN(v) || double.IsInfinity(v) || v < 0))
+                throw new ArgumentException(
+                    $"Asset {name}: {field} = {v.ToString("R", System.Globalization.CultureInfo.InvariantCulture)} " +
+                    "must be a non-negative number.");
+        }
+
+        NonNegative(dto.AdjustmentCap, "adjustmentCap");
+        NonNegative(dto.InitialAdjustmentCap, "initialAdjustmentCap");
+        NonNegative(dto.AdjustmentFloor, "adjustmentFloor (the most the rate may fall at a reset, a positive number)");
+        NonNegative(dto.InitialAdjustmentFloor,
+            "initialAdjustmentFloor (the most the rate may fall at the first reset, a positive number)");
+        NonNegative(dto.IndexLookbackDays, "indexLookbackDays");
+        NonNegative(dto.RateRounding, "rateRounding");
+        NonNegative(dto.ServiceFeeAmount, "serviceFeeAmount (dollars per loan per month)");
+        NonNegative(dto.LoanCount, "loanCount");
     }
 
     private static CalcCollateralResponse ConvertToResponse(CollateralCashflows cashflows, IList<IAsset> assets)
