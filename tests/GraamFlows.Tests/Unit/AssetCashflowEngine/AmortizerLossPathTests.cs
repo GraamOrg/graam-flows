@@ -283,4 +283,49 @@ public class AmortizerLossPathTests
                 $"period {t}: begin - end = scheduled principal");
         }
     }
+
+    /// <summary>
+    /// A 100% prepayment month with defaults (a hybrid ARM paid in full at its reset, CPB): the
+    /// month keeps its default and prepays only the remainder, so scheduled + prepaid + defaulted
+    /// equals the beginning balance exactly, as the reference engine does. Uncapped, the prepay
+    /// paid the defaulted balance out a second time as principal.
+    /// </summary>
+    [Theory]
+    [InlineData(100.0, true)]
+    [InlineData(99.8, true)]
+    [InlineData(99.5, false)]
+    [InlineData(50.0, false)]
+    public void APrepayMonthAtOrNearFullPayoffKeepsItsDefaultAndPrepaysTheRemainder(
+        double payoffSmmPct, bool capBinds)
+    {
+        var firstProjDate = new DateTime(2026, 7, 1);
+        var anchorAbsT = DateUtil.CalcAbsT(firstProjDate);
+        IRateProvider rateProvider = null!;
+        // CDR 5 as a monthly rate: 1 - 0.95^(1/12) = 0.42653%.
+        var mdrPct = (1 - Math.Pow(0.95, 1.0 / 12.0)) * 100.0;
+        var smm = new double[360];
+        smm[0] = smm[1] = 0.874;          // ~10% CPR
+        smm[2] = payoffSmmPct;            // the payoff month
+        var assumps = new AssetAssumptions(
+            PrepaymentTypeEnum.SMM, new ArrayVector(anchorAbsT, smm),
+            DefaultTypeEnum.MDR, new ConstVector(anchorAbsT, mdrPct),
+            new ConstVector(anchorAbsT, 40.0));
+
+        var result = CfCore.GenerateAssetCashflows(
+            new List<IAsset> { FrmAsset(balance: 465_041.56, ratePct: 6.0, term: 360) },
+            firstProjDate, null, _ => assumps, rateProvider);
+        var cf = result.PeriodCashflows.OrderBy(p => p.CashflowDate).ToList()[2];
+
+        var mdr = mdrPct / 100.0;
+        var fullSched = cf.ScheduledPrincipal / (1 - mdr);
+        cf.DefaultedPrincipal.Should().BeApproximately(cf.BeginBalance * mdr, 0.01,
+            "the month keeps its default, taken on the beginning balance");
+        var uncapped = payoffSmmPct / 100.0 * (cf.BeginBalance - fullSched);
+        var remainder = cf.BeginBalance - cf.DefaultedPrincipal - cf.ScheduledPrincipal;
+        cf.UnscheduledPrincipal.Should().BeApproximately(capBinds ? remainder : uncapped, 0.01);
+        (cf.ScheduledPrincipal + cf.UnscheduledPrincipal + cf.DefaultedPrincipal)
+            .Should().BeLessThanOrEqualTo(cf.BeginBalance + 0.01, "no principal beyond the balance");
+        (cf.BeginBalance - cf.Balance).Should().BeApproximately(
+            cf.ScheduledPrincipal + cf.DefaultedPrincipal + cf.UnscheduledPrincipal, 0.01);
+    }
 }
