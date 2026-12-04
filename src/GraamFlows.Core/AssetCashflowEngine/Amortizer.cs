@@ -131,10 +131,10 @@ public static class Amortizer
         var rawIndexMargin = assetData.IndexMargin;
         var rawLifeAdjustmentCap = assetData.LifeAdjustmentCap;
         var rawLifeAdjustmentFloor = assetData.LifeAdjustmentFloor;
-        var rawAdjustmentCap = assetData.AdjustmentCap;
         var rawInitialAdjustmentCap = assetData.InitialAdjustmentCap;
-        var rawAdjustmentFloor = assetData.AdjustmentFloor;
+        var rawSubsequentAdjustmentCap = assetData.SubsequentAdjustmentCap;
         var rawInitialAdjustmentFloor = assetData.InitialAdjustmentFloor;
+        var rawSubsequentAdjustmentFloor = assetData.SubsequentAdjustmentFloor;
         var rawIndexLookbackRows = assetData.IndexLookbackRows;
         var rawRateRounding = assetData.RateRounding;
         var rawServiceFeeDollars = assetData.ServiceFeeDollars;
@@ -396,16 +396,16 @@ public static class Amortizer
                                                rounding;
 
                             // A hybrid ARM's first reset has its own caps (initial vs subsequent), and
-                            // each limits a fall as well as a rise. Unstated, the first reset takes the
+                            // each limits a fall as well as a rise. Unstated, every reset takes the
                             // periodic cap and a fall is limited only by the life floor.
                             var isFirstReset = firstResetAhead;
                             firstResetAhead = false;
                             var riseCap = isFirstReset
                                 ? rawInitialAdjustmentCap[assetIndex]
-                                : rawAdjustmentCap[assetIndex];
+                                : rawSubsequentAdjustmentCap[assetIndex];
                             var fallCap = isFirstReset
                                 ? rawInitialAdjustmentFloor[assetIndex]
-                                : rawAdjustmentFloor[assetIndex];
+                                : rawSubsequentAdjustmentFloor[assetIndex];
 
                             if (mortgageRate - prevRate > riseCap)
                                 mortgageRate = prevRate + riseCap;

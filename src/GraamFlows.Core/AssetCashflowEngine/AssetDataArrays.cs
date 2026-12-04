@@ -40,8 +40,9 @@ public class AssetDataArrays
         LifeAdjustmentFloor = new double[AssetCount];
         AdjustmentCap = new double[AssetCount];
         InitialAdjustmentCap = new double[AssetCount];
-        AdjustmentFloor = new double[AssetCount];
+        SubsequentAdjustmentCap = new double[AssetCount];
         InitialAdjustmentFloor = new double[AssetCount];
+        SubsequentAdjustmentFloor = new double[AssetCount];
         IndexLookbackRows = new int[AssetCount];
         RateRounding = new double[AssetCount];
         ServiceFeeDollars = new double[AssetCount];
@@ -96,11 +97,14 @@ public class AssetDataArrays
             LifeAdjustmentCap[i] = asset.LifeAdjustmentCap ?? 100.0;
             LifeAdjustmentFloor[i] = asset.LifeAdjustmentFloor ?? 0.0;
             AdjustmentCap[i] = asset.AdjustmentCap ?? 100.0;
-            // Unstated initial terms take the periodic ones, and an unstated limit downward is none:
-            // an asset that sends only AdjustmentCap resets exactly as it did before these fields.
+            // The initial and subsequent terms each win where they are stated and fall back to the
+            // periodic one, whose meaning never changes; an unstated limit downward is none. An asset
+            // that sends only AdjustmentCap resets exactly as it did before these fields.
             InitialAdjustmentCap[i] = asset.InitialAdjustmentCap ?? AdjustmentCap[i];
-            AdjustmentFloor[i] = asset.AdjustmentFloor ?? 100.0;
-            InitialAdjustmentFloor[i] = asset.InitialAdjustmentFloor ?? AdjustmentFloor[i];
+            SubsequentAdjustmentCap[i] = asset.SubsequentAdjustmentCap ?? AdjustmentCap[i];
+            var adjustmentFloor = asset.AdjustmentFloor ?? 100.0;
+            InitialAdjustmentFloor[i] = asset.InitialAdjustmentFloor ?? adjustmentFloor;
+            SubsequentAdjustmentFloor[i] = asset.SubsequentAdjustmentFloor ?? adjustmentFloor;
             IndexLookbackRows[i] = asset.IndexLookbackDays is { } days
                 ? (int)Math.Ceiling(days / DaysPerMonth)
                 : -1;
@@ -196,11 +200,20 @@ public class AssetDataArrays
     /// <summary>The rise cap at the first reset (<see cref="IAsset.InitialAdjustmentCap" />), else <see cref="AdjustmentCap" />.</summary>
     public double[] InitialAdjustmentCap { get; }
 
-    /// <summary>The most the rate may fall at a later reset (<see cref="IAsset.AdjustmentFloor" />); 100 = no limit.</summary>
-    public double[] AdjustmentFloor { get; }
+    /// <summary>The rise cap at every later reset (<see cref="IAsset.SubsequentAdjustmentCap" />), else <see cref="AdjustmentCap" />.</summary>
+    public double[] SubsequentAdjustmentCap { get; }
 
-    /// <summary>The most the rate may fall at the first reset (<see cref="IAsset.InitialAdjustmentFloor" />), else <see cref="AdjustmentFloor" />.</summary>
+    /// <summary>
+    ///     The most the rate may fall at the first reset (<see cref="IAsset.InitialAdjustmentFloor" />), else
+    ///     <see cref="IAsset.AdjustmentFloor" />; 100 = no limit.
+    /// </summary>
     public double[] InitialAdjustmentFloor { get; }
+
+    /// <summary>
+    ///     The most the rate may fall at every later reset (<see cref="IAsset.SubsequentAdjustmentFloor" />),
+    ///     else <see cref="IAsset.AdjustmentFloor" />; 100 = no limit.
+    /// </summary>
+    public double[] SubsequentAdjustmentFloor { get; }
 
     /// <summary>
     ///     How many rows before a reset its index is read (<see cref="IAsset.IndexLookbackDays" />); -1 when

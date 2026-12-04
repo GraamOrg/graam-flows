@@ -451,8 +451,10 @@ public class CalcCollateralController : ControllerBase
             asset.IndexMargin = dto.IndexMargin;
             asset.AdjustmentCap = dto.AdjustmentCap;
             asset.InitialAdjustmentCap = dto.InitialAdjustmentCap;
+            asset.SubsequentAdjustmentCap = dto.SubsequentAdjustmentCap;
             asset.AdjustmentFloor = dto.AdjustmentFloor;
             asset.InitialAdjustmentFloor = dto.InitialAdjustmentFloor;
+            asset.SubsequentAdjustmentFloor = dto.SubsequentAdjustmentFloor;
             asset.IndexLookbackDays = dto.IndexLookbackDays;
             asset.RateRounding = dto.RateRounding;
             asset.LifeAdjustmentCap = dto.LifeAdjustmentCap;
@@ -466,7 +468,8 @@ public class CalcCollateralController : ControllerBase
     }
 
     private static bool HasArmResetTerms(IAsset a) =>
-        a.InitialAdjustmentCap != null || a.AdjustmentFloor != null || a.InitialAdjustmentFloor != null ||
+        a.InitialAdjustmentCap != null || a.SubsequentAdjustmentCap != null || a.AdjustmentFloor != null ||
+        a.InitialAdjustmentFloor != null || a.SubsequentAdjustmentFloor != null ||
         a.IndexLookbackDays != null || a.RateRounding is > 0;
 
     /// <summary>
@@ -486,9 +489,12 @@ public class CalcCollateralController : ControllerBase
 
         NonNegative(dto.AdjustmentCap, "adjustmentCap");
         NonNegative(dto.InitialAdjustmentCap, "initialAdjustmentCap");
+        NonNegative(dto.SubsequentAdjustmentCap, "subsequentAdjustmentCap");
         NonNegative(dto.AdjustmentFloor, "adjustmentFloor (the most the rate may fall at a reset, a positive number)");
         NonNegative(dto.InitialAdjustmentFloor,
             "initialAdjustmentFloor (the most the rate may fall at the first reset, a positive number)");
+        NonNegative(dto.SubsequentAdjustmentFloor,
+            "subsequentAdjustmentFloor (the most the rate may fall at a later reset, a positive number)");
         NonNegative(dto.IndexLookbackDays, "indexLookbackDays");
         NonNegative(dto.RateRounding, "rateRounding");
         NonNegative(dto.ServiceFeeAmount, "serviceFeeAmount (dollars per loan per month)");

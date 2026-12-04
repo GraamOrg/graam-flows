@@ -174,23 +174,30 @@ public class AssetDto
     public double? LifeAdjustmentCap { get; set; }
     public double? LifeAdjustmentFloor { get; set; }
     /// <summary>
-    ///     The most the rate may rise at a reset, in percentage points: every reset after the first when
-    ///     <see cref="InitialAdjustmentCap" /> is sent, otherwise every reset.
+    ///     The most the rate may rise at a reset, in percentage points: every reset that
+    ///     <see cref="InitialAdjustmentCap" /> or <see cref="SubsequentAdjustmentCap" /> does not cover. Its
+    ///     meaning never depends on them, so an engine that predates them reads a payload the same way.
     /// </summary>
     public double? AdjustmentCap { get; set; }
 
-    /// <summary>The most the rate may rise at the FIRST reset (a hybrid ARM's initial cap), in percentage points.</summary>
+    /// <summary>The most the rate may rise at the FIRST reset (a hybrid ARM's initial cap); wins over <see cref="AdjustmentCap" /> there.</summary>
     public double? InitialAdjustmentCap { get; set; }
 
+    /// <summary>The most the rate may rise at each reset AFTER the first (the subsequent cap); wins over <see cref="AdjustmentCap" /> there.</summary>
+    public double? SubsequentAdjustmentCap { get; set; }
+
     /// <summary>
-    ///     The most the rate may FALL at a reset, in percentage points (positive): every reset after the
-    ///     first when <see cref="InitialAdjustmentFloor" /> is sent, otherwise every reset. Absent: only
-    ///     <see cref="LifeAdjustmentFloor" /> limits a fall.
+    ///     The most the rate may FALL at a reset, in percentage points (positive): every reset that
+    ///     <see cref="InitialAdjustmentFloor" /> or <see cref="SubsequentAdjustmentFloor" /> does not cover.
+    ///     Absent: only <see cref="LifeAdjustmentFloor" /> limits a fall.
     /// </summary>
     public double? AdjustmentFloor { get; set; }
 
     /// <summary>The most the rate may fall at the FIRST reset, in percentage points (positive).</summary>
     public double? InitialAdjustmentFloor { get; set; }
+
+    /// <summary>The most the rate may fall at each reset AFTER the first, in percentage points (positive).</summary>
+    public double? SubsequentAdjustmentFloor { get; set; }
 
     /// <summary>
     ///     How many days before a reset its index is read (rounded up to whole months of 365.25 / 12
@@ -471,7 +478,8 @@ public class CalcCollateralResponse
 
     /// <summary>
     ///     The ARM assets that sent any of the reset terms <see cref="AssetDto.InitialAdjustmentCap" />,
-    ///     <see cref="AssetDto.AdjustmentFloor" />, <see cref="AssetDto.InitialAdjustmentFloor" />,
+    ///     <see cref="AssetDto.SubsequentAdjustmentCap" />, <see cref="AssetDto.AdjustmentFloor" />,
+    ///     <see cref="AssetDto.InitialAdjustmentFloor" />, <see cref="AssetDto.SubsequentAdjustmentFloor" />,
     ///     <see cref="AssetDto.IndexLookbackDays" /> or <see cref="AssetDto.RateRounding" />. Present on
     ///     every successful response, so a caller that sent them reads whether they ran.
     /// </summary>

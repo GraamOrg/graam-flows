@@ -63,9 +63,13 @@ public class Asset : IAsset
 
     public double? InitialAdjustmentCap { get; set; }
 
+    public double? SubsequentAdjustmentCap { get; set; }
+
     public double? AdjustmentFloor { get; set; }
 
     public double? InitialAdjustmentFloor { get; set; }
+
+    public double? SubsequentAdjustmentFloor { get; set; }
 
     public int? IndexLookbackDays { get; set; }
 

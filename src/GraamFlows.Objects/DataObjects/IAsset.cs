@@ -91,22 +91,31 @@ public interface IAsset
     double? LifeAdjustmentCap { get; set; }
     double? LifeAdjustmentFloor { get; set; }
     /// <summary>
-    ///     The most an ARM's rate may RISE at a reset, in percentage points. When
-    ///     <see cref="InitialAdjustmentCap" /> is stated this is the cap on every reset after the first;
-    ///     otherwise it caps every reset, the first included. Null: no periodic cap upward.
+    ///     The most an ARM's rate may RISE at a reset, in percentage points: every reset that
+    ///     <see cref="InitialAdjustmentCap" /> or <see cref="SubsequentAdjustmentCap" /> does not cover.
+    ///     Its meaning never depends on them, so an engine that predates them reads it the same way.
+    ///     Null: no periodic cap upward.
     /// </summary>
     double? AdjustmentCap { get; set; }
 
     /// <summary>
     ///     The most an ARM's rate may rise at its FIRST reset, in percentage points (a hybrid ARM's
-    ///     initial cap). Null: the first reset takes <see cref="AdjustmentCap" />.
+    ///     initial cap). Wins over <see cref="AdjustmentCap" /> there. Null: the first reset takes
+    ///     <see cref="AdjustmentCap" />.
     /// </summary>
     double? InitialAdjustmentCap { get; set; }
 
     /// <summary>
-    ///     The most an ARM's rate may FALL at a reset, in percentage points (a positive number). When
-    ///     <see cref="InitialAdjustmentFloor" /> is stated this limits every reset after the first;
-    ///     otherwise every reset. Null: no periodic limit downward (only the life floor).
+    ///     The most an ARM's rate may rise at each reset AFTER the first, in percentage points (a hybrid
+    ///     ARM's subsequent cap). Wins over <see cref="AdjustmentCap" /> there. Null: those resets take
+    ///     <see cref="AdjustmentCap" />.
+    /// </summary>
+    double? SubsequentAdjustmentCap { get; set; }
+
+    /// <summary>
+    ///     The most an ARM's rate may FALL at a reset, in percentage points (a positive number): every
+    ///     reset that <see cref="InitialAdjustmentFloor" /> or <see cref="SubsequentAdjustmentFloor" />
+    ///     does not cover. Null: no periodic limit downward (only the life floor).
     /// </summary>
     double? AdjustmentFloor { get; set; }
 
@@ -115,6 +124,12 @@ public interface IAsset
     ///     Null: the first reset takes <see cref="AdjustmentFloor" />.
     /// </summary>
     double? InitialAdjustmentFloor { get; set; }
+
+    /// <summary>
+    ///     The most an ARM's rate may fall at each reset AFTER the first, in percentage points (a positive
+    ///     number). Null: those resets take <see cref="AdjustmentFloor" />.
+    /// </summary>
+    double? SubsequentAdjustmentFloor { get; set; }
 
     /// <summary>
     ///     How many days before a reset its index is read. Converted to projection rows at an average

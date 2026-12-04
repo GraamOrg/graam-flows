@@ -9,9 +9,11 @@ namespace GraamFlows.Tests.Unit.Api;
 
 /// <summary>
 ///     A hybrid ARM's reset terms: an initial cap for the first reset and a subsequent cap for every
-///     later one, each limiting a fall as well as a rise (InitialAdjustmentCap / AdjustmentCap /
-///     InitialAdjustmentFloor / AdjustmentFloor), plus an optional index lookback and rate rounding.
-///     The engine used to apply one cap to every reset, upward only.
+///     later one, each limiting a fall as well as a rise (InitialAdjustmentCap / SubsequentAdjustmentCap /
+///     InitialAdjustmentFloor / SubsequentAdjustmentFloor), plus an optional index lookback and rate
+///     rounding. The engine used to apply one cap to every reset, upward only. AdjustmentCap and
+///     AdjustmentFloor keep covering every reset the newer terms do not, so AdjustmentCap never changes
+///     meaning and a payload stays safe on an engine that predates the newer terms.
 ///
 ///     The loan: a 7-year hybrid (first reset after 84 months, then every 6), 6.50% initial coupon,
 ///     margin 2.75%, life floor 2.75% (= margin), life cap 11.50%, caps 2 initial / 1 subsequent,
@@ -86,9 +88,9 @@ public class ArmResetCapsTests
         var r = Run(Hybrid(a =>
         {
             a.InitialAdjustmentCap = 2;
-            a.AdjustmentCap = 1;
+            a.SubsequentAdjustmentCap = 1;
             a.InitialAdjustmentFloor = 2;
-            a.AdjustmentFloor = 1;
+            a.SubsequentAdjustmentFloor = 1;
         }), Flat(9.0));
 
         CouponChanges(r).Should().Equal((1, 6.5), (85, 8.5), (91, 9.5), (97, 10.5), (103, 11.5));
@@ -102,12 +104,58 @@ public class ArmResetCapsTests
         var r = Run(Hybrid(a =>
         {
             a.InitialAdjustmentCap = 2;
-            a.AdjustmentCap = 1;
+            a.SubsequentAdjustmentCap = 1;
             a.InitialAdjustmentFloor = 2;
-            a.AdjustmentFloor = 1;
+            a.SubsequentAdjustmentFloor = 1;
         }), Flat(0.0));
 
         CouponChanges(r).Should().Equal((1, 6.5), (85, 4.5), (91, 3.5), (97, 2.75));
+    }
+
+    [Fact]
+    public void SubsequentCapAlone_FirstResetTakesThePeriodicCap()
+    {
+        var up = Run(Hybrid(a => { a.AdjustmentCap = 2; a.SubsequentAdjustmentCap = 1; }), Flat(9.0));
+        CouponChanges(up).Should().Equal((1, 6.5), (85, 8.5), (91, 9.5), (97, 10.5), (103, 11.5));
+    }
+
+    [Fact]
+    public void AdjustmentFloorAlone_LimitsEveryFall()
+    {
+        var down = Run(Hybrid(a => a.AdjustmentFloor = 1), Flat(0.0));
+        CouponChanges(down).Should().Equal((1, 6.5), (85, 5.5), (91, 4.5), (97, 3.5), (103, 2.75));
+    }
+
+    /// <summary>
+    ///     The payload a caller sends to be right on an engine of either age: adjustmentCap carries the cap
+    ///     an engine without the newer terms should apply at every reset (here the initial 5), and the
+    ///     initial / subsequent terms carry the 5/1 caps. This engine takes 5 at the first reset and 1
+    ///     after it. Without the newer terms (what an engine that predates them reads) it is the old
+    ///     one-cap path, the same as the engine before this change gave for the full payload.
+    /// </summary>
+    [Fact]
+    public void FivePointInitialOnePointSubsequent_SafeOnAnOlderEngine()
+    {
+        // Index 3.50 through curve month 88, 9.00 from month 89 (row r reads curve month r - 2): the first
+        // reset (row 85) falls to 6.25, and later resets climb toward 11.75 (the life cap is 11.50).
+        var curve = new List<double[]> { new[] { 0.0, 3.5 }, new[] { 88.0, 3.5 }, new[] { 89.0, 9.0 } };
+        void Terms(AssetDto a)
+        {
+            a.AdjustmentCap = 5;
+            a.InitialAdjustmentCap = 5;
+            a.SubsequentAdjustmentCap = 1;
+            a.InitialAdjustmentFloor = 5;
+            a.SubsequentAdjustmentFloor = 1;
+        }
+
+        var full = Run(Hybrid(Terms), curve);
+        CouponChanges(full).Should().Equal(
+            (1, 6.5), (85, 6.25), (91, 7.25), (97, 8.25), (103, 9.25), (109, 10.25), (115, 11.25), (121, 11.5));
+
+        // What an engine that predates the newer terms reads: adjustmentCap alone. Pinned to the engine
+        // before this change, run on the full payload: 6.25, then +5 to 11.25, then the life cap.
+        var older = Run(Hybrid(a => a.AdjustmentCap = 5), curve);
+        CouponChanges(older).Should().Equal((1, 6.5), (85, 6.25), (91, 11.25), (97, 11.5));
     }
 
     [Fact]
