@@ -357,7 +357,13 @@ public class Cashflow
             }
 
             lastDate = cfDate;
-            npv += ncf * discount;
+            // A period with no cash adds nothing to the value, so it is not added: at -100% on
+            // Annual compounding its discount factor is 1/0 = infinity, and 0 x infinity is NaN,
+            // which made the whole NPV NaN and left the yield solver unable to bracket any price
+            // (a bond paid off before its last period). The discount chain above still runs
+            // through the period, so every later period is discounted exactly as before.
+            if (ncf != 0)
+                npv += ncf * discount;
         }
 
         return npv * 100;
