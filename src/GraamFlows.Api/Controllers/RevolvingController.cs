@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using GraamFlows.Api.Logging;
 using GraamFlows.Api.Models;
 using GraamFlows.Api.Transformers;
 using GraamFlows.Api.Validation;
@@ -27,8 +28,8 @@ public class RevolvingController : ControllerBase
     public ActionResult<RevolvingResponse> Execute([FromBody] RevolvingRequest request)
     {
         var stopwatch = Stopwatch.StartNew();
-        _logger.LogInformation("Revolving: program {Program}, {SeriesCount} series, {Periods} periods",
-            request.Program.Name, request.Series.Count, request.Periods);
+        _logger.LogInformation("revolving | {Program} | {Series} series, {Periods} periods",
+            RequestLog.Deal(request.Program.Name), request.Series.Count, request.Periods);
 
         try
         {
@@ -36,23 +37,28 @@ public class RevolvingController : ControllerBase
             if (marketRates.Error != null)
                 throw new RevolvingConfigException(marketRates.Error);
 
+            RevolvingResponse response;
             if (MasterTrustMapper.IsMasterTrust(request))
-                return Ok(MasterTrust(request, marketRates, stopwatch));
+                response = MasterTrust(request, marketRates, stopwatch);
+            else if (OwnerTrustMapper.IsOwnerTrust(request))
+                response = OwnerTrust(request, marketRates, stopwatch);
+            else
+            {
+                var run = RevolvingMapper.ToRun(request);
+                var result = RevolvingEngine.Run(run, RatesFor(run, marketRates));
 
-            if (OwnerTrustMapper.IsOwnerTrust(request))
-                return Ok(OwnerTrust(request, marketRates, stopwatch));
+                response = RevolvingMapper.ToResponse(result);
+                response.MarketRateResolution = marketRates.UsesAssumedRate ? null : marketRates.Describe();
+                response.ElapsedMs = stopwatch.ElapsedMilliseconds;
+            }
 
-            var run = RevolvingMapper.ToRun(request);
-            var result = RevolvingEngine.Run(run, RatesFor(run, marketRates));
-
-            var response = RevolvingMapper.ToResponse(result);
-            response.MarketRateResolution = marketRates.UsesAssumedRate ? null : marketRates.Describe();
-            response.ElapsedMs = stopwatch.ElapsedMilliseconds;
+            _logger.LogInformation("revolving {Program} done in {ElapsedMs:N0} ms",
+                RequestLog.Deal(request.Program.Name), stopwatch.ElapsedMilliseconds);
             return Ok(response);
         }
         catch (ArgumentException refused)
         {
-            _logger.LogWarning("Revolving refused: {Reason}", refused.Message);
+            _logger.LogWarning("revolving {Program} refused: {Reason}", RequestLog.Deal(request.Program.Name), refused.Message);
             return BadRequest(new { error = refused.Message });
         }
     }
@@ -66,18 +72,19 @@ public class RevolvingController : ControllerBase
     public ActionResult<RevolvingPoolResponse> Pool([FromBody] RevolvingPoolRequest request)
     {
         var stopwatch = Stopwatch.StartNew();
-        _logger.LogInformation("Revolving pool: {Model}, {Periods} periods", request.Pool?.Model, request.Periods);
+        _logger.LogInformation("revolving pool | {Model} | {Periods} periods", request.Pool?.Model, request.Periods);
 
         try
         {
             var result = InstallmentPoolLedger.Run(InstallmentPoolMapper.ToRun(request));
             var response = InstallmentPoolMapper.ToResponse(result);
             response.ElapsedMs = stopwatch.ElapsedMilliseconds;
+            _logger.LogInformation("revolving pool done in {ElapsedMs:N0} ms", stopwatch.ElapsedMilliseconds);
             return Ok(response);
         }
         catch (ArgumentException refused)
         {
-            _logger.LogWarning("Revolving pool refused: {Reason}", refused.Message);
+            _logger.LogWarning("revolving pool refused: {Reason}", refused.Message);
             return BadRequest(new { error = refused.Message });
         }
     }
