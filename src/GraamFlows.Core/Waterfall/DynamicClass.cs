@@ -568,6 +568,15 @@ public class DynamicClass : IPayable
         return tcf;
     }
 
+    /// <summary>
+    ///     The class's balance at the beginning of <paramref name="cashflowDate" />'s period, read by
+    ///     another group's rule: its cashflow's when its group has paid the period, else its balance
+    ///     as it stands (nothing has moved it since the period began). Reads, never stamps, the
+    ///     cashflow, so its own group opens the period as it would have.
+    /// </summary>
+    public double BeginBalanceAt(DateTime cashflowDate) =>
+        Cashflows.TryGetValue(AdjustedCashflowDate(cashflowDate), out var tcf) ? tcf.BeginBalance : Balance;
+
     public virtual TrancheCashflow GetPrevCashflow(DateTime cashflowDate)
     {
         var prevDate = AdjustedCashflowDate(cashflowDate.AddMonths(-1));

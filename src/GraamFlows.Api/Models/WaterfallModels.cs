@@ -1012,6 +1012,16 @@ public class GroupWaterfallDto
     public List<WaterfallStepDto> Steps { get; set; } = new();
 
     /// <summary>
+    ///     The group's own computed variables, built into its rules as
+    ///     <see cref="UnifiedWaterfallDto.ComputedVariables" /> are built into group 1's
+    ///     (graam-flows#229): a deal of two mortgage pools computes a Senior Percentage and a Senior
+    ///     Prepayment Percentage for each pool, from that pool's collateral, under the same name.
+    ///     A variable is its group's, so two groups may each state one of a name. A rule's
+    ///     <c>when</c> reads this group's triggers (a trigger's <see cref="TriggerDto.GroupNum" />).
+    /// </summary>
+    public List<ComputedVariableDto>? ComputedVariables { get; set; }
+
+    /// <summary>
     ///     The group's steps may name classes another group's steps name (a CMBS asset group, whose
     ///     loan's principal pays its own classes first and then the pooled cascade). A class two
     ///     groups name is SHARED: it is in every group, and each group naming it pays it from its

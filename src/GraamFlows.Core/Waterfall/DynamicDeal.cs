@@ -22,9 +22,20 @@ public class DynamicDeal
     public IDeal Deal { get; }
     public ICollection<DynamicGroup> DynamicGroups => _dynGroups.Values;
 
+    /// <summary>
+    ///     Each group's collateral at the beginning of the distribution being run, as that group's
+    ///     own <c>begin_balance</c> reads it (a Collection Period opens at its first held month), set
+    ///     before any group runs the date: what a rule reads of another pool's loans
+    ///     (<c>GROUP_BEGIN_BALANCE</c>, <c>deal_begin_balance</c>, graam-flows#227). A group with no
+    ///     collateral on the date is absent.
+    /// </summary>
+    public IReadOnlyDictionary<string, double> CollatOpenings { get; internal set; } =
+        new Dictionary<string, double>();
+
     public void AddGroup(DynamicGroup dynGroup)
     {
         _dynGroups.Add(dynGroup.GroupNum, dynGroup);
+        dynGroup.DynamicDeal = this;
     }
 
     public DynamicGroup? GetGroup(string groupNum)

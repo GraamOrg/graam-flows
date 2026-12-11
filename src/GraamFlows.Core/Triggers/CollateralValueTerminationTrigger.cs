@@ -20,8 +20,12 @@ public class CollateralValueTerminationTrigger : Trigger
 
     public override TriggerValue TestTrigger(DynamicGroup group, DateTime cashflowDate, PeriodCashflows periodCf)
     {
-        // check trigger
-        var currFactor = periodCf.Balance / group.BalanceAtIssuance;
+        // check trigger: the group's collateral, or the deal's when the call is the whole deal's
+        // (group "0", graam-flows#228) — every group's collateral this date against the deal's at
+        // issuance, so every group tests the same number and all are called on one Payment Date.
+        var currFactor = TriggerExtensions.IsDealWide(DealTrigger)
+            ? group.DealCollatBalance / DealBalanceAtIssuance(group)
+            : periodCf.Balance / group.BalanceAtIssuance;
         var isTriggered = currFactor < CollateralValueTriggerParam;
         if (!isTriggered)
             return null;
@@ -49,6 +53,16 @@ public class CollateralValueTerminationTrigger : Trigger
                 return new TriggerValue(TriggerName, new TerminationTriggerExecuter(Redemption));
         return null;
     }
+
+    /// <summary>
+    ///     The deal's collateral at issuance: the deal's stated balance, else every group's loans'.
+    ///     Not a group's <see cref="DynamicGroup.BalanceAtIssuance" />: a group's stated
+    ///     <c>issue_bal</c> is its own pool.
+    /// </summary>
+    private static double DealBalanceAtIssuance(DynamicGroup group) =>
+        group.Deal.BalanceAtIssuance > 0
+            ? group.Deal.BalanceAtIssuance
+            : group.Deal.Assets.Sum(asset => asset.BalanceAtIssuance);
 
     private void SetParams()
     {
