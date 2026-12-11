@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using GraamFlows.Api.Logging;
 using GraamFlows.Api.Models;
 using GraamFlows.Api.Transformers;
 using GraamFlows.Api.Validation;
@@ -28,9 +29,8 @@ public class CalcCollateralController : ControllerBase
     public ActionResult<CalcCollateralResponse> Calculate([FromBody] CalcCollateralRequest request)
     {
         var stopwatch = Stopwatch.StartNew();
-        var totalBalance = request.Assets.Sum(a => a.CurrentBalance);
-        _logger.LogInformation("CalcCollateral: {AssetCount} assets, total balance {TotalBalance:N0}, projection date {ProjectionDate:yyyy-MM-dd}",
-            request.Assets.Count, totalBalance, request.ProjectionDate);
+        _logger.LogInformation("collateral | {Scenario} | {Assets:N0} assets",
+            RequestLog.Scenario(request.Assumptions, request.AssetAssumptions?.Count ?? 0), request.Assets.Count);
 
         // Reject out-of-range assumptions HERE, where they enter the system
         // (graam-harmony #4476). Before this guard, cpr=1000 de-annualized to NaN,
@@ -42,7 +42,7 @@ public class CalcCollateralController : ControllerBase
         var validationError = AssumptionValidation.Validate(request);
         if (validationError != null)
         {
-            _logger.LogWarning("CalcCollateral rejected: {ValidationError}", validationError);
+            _logger.LogWarning("collateral refused: {ValidationError}", validationError);
             return BadRequest(new { error = validationError });
         }
 
@@ -53,7 +53,7 @@ public class CalcCollateralController : ControllerBase
         var marketRates = MarketRateResolver.Resolve(request.MarketRates);
         if (marketRates.Error != null)
         {
-            _logger.LogWarning("CalcCollateral rejected: {ValidationError}", marketRates.Error);
+            _logger.LogWarning("collateral refused: {ValidationError}", marketRates.Error);
             return BadRequest(new { error = marketRates.Error });
         }
 
@@ -76,7 +76,7 @@ public class CalcCollateralController : ControllerBase
 
             if (rmError != null)
             {
-                _logger.LogWarning("CalcCollateral rejected: {ValidationError}", rmError);
+                _logger.LogWarning("collateral refused: {ValidationError}", rmError);
                 return BadRequest(new { error = rmError });
             }
 
@@ -86,7 +86,7 @@ public class CalcCollateralController : ControllerBase
         if (request.ReverseMortgageAssumptions != null)
         {
             const string stray = "reverseMortgageAssumptions are stated, but the request holds no reverse mortgage participation";
-            _logger.LogWarning("CalcCollateral rejected: {ValidationError}", stray);
+            _logger.LogWarning("collateral refused: {ValidationError}", stray);
             return BadRequest(new { error = stray });
         }
 
@@ -122,8 +122,6 @@ public class CalcCollateralController : ControllerBase
                 var perAssetResolved = new Dictionary<string, IAssetAssumptions>(perAsset.Count);
                 foreach (var (assetId, dto) in perAsset)
                     perAssetResolved[assetId] = BuildAssetAssumptions(anchorAbsT, dealLevel, request.Assumptions, dto);
-                _logger.LogInformation("CalcCollateral: per-asset assumptions for {Count} of {Total} assets",
-                    perAssetResolved.Count, assets.Count);
                 assumpFunc = asset => perAssetResolved.TryGetValue(asset.AssetId ?? asset.AssetName, out var aa)
                     ? aa
                     : dealLevel;
@@ -204,15 +202,15 @@ public class CalcCollateralController : ControllerBase
                 .ToList();
 
             stopwatch.Stop();
-            _logger.LogInformation("CalcCollateral completed: {CashflowCount} cashflows, {TotalPeriods} periods, elapsed {ElapsedMs}ms",
-                response.Cashflows.Count, response.Summary.TotalPeriods, stopwatch.ElapsedMilliseconds);
+            _logger.LogInformation("collateral done in {ElapsedMs:N0} ms, {Cashflows:N0} cashflows",
+                stopwatch.ElapsedMilliseconds, response.Cashflows.Count);
 
             return Ok(response);
         }
         catch (Exception ex)
         {
             stopwatch.Stop();
-            _logger.LogError(ex, "CalcCollateral failed after {ElapsedMs}ms", stopwatch.ElapsedMilliseconds);
+            _logger.LogError(ex, "collateral failed after {ElapsedMs:N0} ms", stopwatch.ElapsedMilliseconds);
             return BadRequest(new { error = ex.Message, stackTrace = ex.StackTrace });
         }
     }

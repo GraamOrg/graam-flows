@@ -25,8 +25,8 @@ public class PricingController : ControllerBase
     public ActionResult<PricingResponse> Stats([FromBody] PricingRequest request)
     {
         var stopwatch = Stopwatch.StartNew();
-        _logger.LogInformation("Pricing: {CashflowCount} cashflows, input type {InputType}, value {InputValue}, balance {Balance:N0}",
-            request.Cashflows.Count, request.Params.InputType, request.Params.InputValue, request.Params.Balance);
+        _logger.LogInformation("pricing | {InputType} {InputValue} | {Cashflows:N0} cashflows",
+            request.Params.InputType, request.Params.InputValue, request.Cashflows.Count);
 
         try
         {
@@ -110,8 +110,8 @@ public class PricingController : ControllerBase
             var dirtyPrice = price + accrued;
 
             stopwatch.Stop();
-            _logger.LogInformation("Pricing completed: price {Price:F4}, yield {Yield:F4}, WAL {Wal:F2}, elapsed {ElapsedMs}ms",
-                price, yield, wal, stopwatch.ElapsedMilliseconds);
+            _logger.LogInformation("pricing done in {ElapsedMs:N0} ms, price {Price:F4} yield {Yield:F4} WAL {Wal:F2}",
+                stopwatch.ElapsedMilliseconds, price, yield, wal);
 
             return Ok(new PricingResponse
             {
@@ -128,7 +128,7 @@ public class PricingController : ControllerBase
         catch (Exception ex)
         {
             stopwatch.Stop();
-            _logger.LogError(ex, "Pricing failed after {ElapsedMs}ms", stopwatch.ElapsedMilliseconds);
+            _logger.LogError(ex, "pricing failed after {ElapsedMs:N0} ms", stopwatch.ElapsedMilliseconds);
             return BadRequest(new { error = ex.Message, stackTrace = ex.StackTrace });
         }
     }

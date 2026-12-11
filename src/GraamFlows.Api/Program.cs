@@ -1,8 +1,20 @@
 using System.Text;
 using GraamFlows.Api.Json;
+using GraamFlows.Api.Logging;
+using Microsoft.Extensions.Logging.Console;
 using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Console logging: one timestamped line per entry (TightConsoleFormatter), and only the engine's own
+// lines — each request writes one when it starts and one when it ends. ASP.NET's per-request
+// "Request starting / Executing action / Request finished" chatter is dropped below Warning.
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole(o => o.FormatterName = TightConsoleFormatter.FormatterName)
+    .AddConsoleFormatter<TightConsoleFormatter, ConsoleFormatterOptions>();
+builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
+builder.Logging.AddFilter("System", LogLevel.Warning);
+builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Information);
 
 // Lift the Kestrel request-body cap entirely. The default 30,000,000-byte
 // MaxRequestBodySize is an ASP.NET Core wire-size default, NOT an engine limit —

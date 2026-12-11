@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Reflection;
+using GraamFlows.Api.Logging;
 using GraamFlows.Api.Models;
 using GraamFlows.Api.Transformers;
 using GraamFlows.Api.Validation;
@@ -30,13 +31,14 @@ public class WaterfallController : ControllerBase
     public ActionResult<WaterfallResponse> Execute([FromBody] WaterfallRequest request)
     {
         var stopwatch = Stopwatch.StartNew();
-        _logger.LogInformation("Waterfall: deal {DealName}, {TrancheCount} tranches, {CollateralCashflowCount} collateral cashflows, type {WaterfallType}",
-            request.Deal.DealName, request.Deal.Tranches.Count, request.CollateralCashflows.Count, request.Deal.WaterfallType);
+        _logger.LogInformation("waterfall | {Deal} | {Scenario} | {Classes} classes, {Periods} collateral periods",
+            RequestLog.Deal(request.Deal.DealName), RequestLog.Scenario(request.Assumptions),
+            request.Deal.Tranches.Count, request.CollateralCashflows.Count);
 
         var validationError = ValidateRequest(request);
         if (validationError != null)
         {
-            _logger.LogWarning("Waterfall rejected: {ValidationError}", validationError);
+            _logger.LogWarning("waterfall {Deal} refused: {ValidationError}", RequestLog.Deal(request.Deal.DealName), validationError);
             return BadRequest(new { error = validationError });
         }
 
@@ -48,7 +50,7 @@ public class WaterfallController : ControllerBase
         var marketRates = MarketRateResolver.Resolve(request.MarketRates);
         if (marketRates.Error != null)
         {
-            _logger.LogWarning("Waterfall rejected: {ValidationError}", marketRates.Error);
+            _logger.LogWarning("waterfall {Deal} refused: {ValidationError}", RequestLog.Deal(request.Deal.DealName), marketRates.Error);
             return BadRequest(new { error = marketRates.Error });
         }
 
@@ -58,8 +60,9 @@ public class WaterfallController : ControllerBase
 
             stopwatch.Stop();
             var totalTrancheCashflows = response.TrancheCashflows.Values.Sum(cfs => cfs.Count);
-            _logger.LogInformation("Waterfall completed: {TrancheCount} tranches output, {TotalCashflows} total cashflows, {TotalPeriods} periods, elapsed {ElapsedMs}ms",
-                response.TrancheCashflows.Count, totalTrancheCashflows, response.Summary.TotalPeriods, stopwatch.ElapsedMilliseconds);
+            _logger.LogInformation("waterfall {Deal} done in {ElapsedMs:N0} ms, {Cashflows:N0} cashflows ({Classes} classes)",
+                RequestLog.Deal(request.Deal.DealName), stopwatch.ElapsedMilliseconds, totalTrancheCashflows,
+                response.TrancheCashflows.Count);
 
             return Ok(response);
         }
@@ -68,13 +71,13 @@ public class WaterfallController : ControllerBase
             // Actionable deal-authoring error (malformed rule/trigger/coupon formula).
             // Return the clean message without a stack trace so the caller can fix the deal directly.
             stopwatch.Stop();
-            _logger.LogWarning("Waterfall rejected (rules compilation): {Message}", ex.Message);
+            _logger.LogWarning("waterfall {Deal} refused (rules compilation): {Message}", RequestLog.Deal(request.Deal.DealName), ex.Message);
             return BadRequest(new { error = ex.Message });
         }
         catch (Exception ex)
         {
             stopwatch.Stop();
-            _logger.LogError(ex, "Waterfall failed after {ElapsedMs}ms", stopwatch.ElapsedMilliseconds);
+            _logger.LogError(ex, "waterfall {Deal} failed after {ElapsedMs:N0} ms", RequestLog.Deal(request.Deal.DealName), stopwatch.ElapsedMilliseconds);
             var reported = Unwrap(ex);
             return BadRequest(new { error = reported.Message, stackTrace = reported.StackTrace });
         }
