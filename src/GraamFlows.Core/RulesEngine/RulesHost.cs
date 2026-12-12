@@ -52,6 +52,12 @@ namespace GraamFlows.RulesEngine
         public double eff_wac = 0;
         public double wac = 0;
         public double begin_balance = 0;
+        /// <summary>
+        ///     Every group's collateral at the beginning of the distribution: "the aggregate Stated
+        ///     Principal Balance of the Mortgage Loans" of a deal of several pools (graam-flows#227).
+        ///     <c>begin_balance</c> on a deal of one group.
+        /// </summary>
+        public double deal_begin_balance = 0;
         /// <summary>Collateral months this distribution spends (<see cref="PeriodCashflows.CollateralMonths" />).</summary>
         public double period_months = 1;
         /// <summary>The Fee Basis Amount at the beginning of the Collection Period (<see cref="PeriodCashflows.FeeBasis" />).</summary>
@@ -124,6 +130,9 @@ namespace GraamFlows.RulesEngine
             net_wac = periodCf.NetWac;
             wac = periodCf.WAC;
             begin_balance = periodCf.BeginBalance;
+            deal_begin_balance = dynGroup.DynamicDeal is { CollatOpenings.Count: > 0 } owner
+                ? owner.CollatOpenings.Values.Sum()
+                : periodCf.BeginBalance;
             period_months = periodCf.CollateralMonths;
             fee_basis = periodCf.FeeBasis ?? periodCf.BeginBalance;
             period_years_30360 = periodCf.PeriodYears30360 ?? periodCf.CollateralMonths / 12.0;
@@ -315,6 +324,28 @@ namespace GraamFlows.RulesEngine
         private double BEGIN_BALANCE(string classOrTag)
         {
             return DynamicGroup.BeginBalanceByClassOrTag(classOrTag, PeriodCashflows.CashflowDate);
+        }
+
+        /// <summary>
+        ///     A group's collateral at the beginning of the distribution, read from any group: "the
+        ///     Senior Percentage for the other Mortgage Pool" divides that pool's seniors by its
+        ///     loans (graam-flows#227). 0 for a group of the deal whose collateral has ended; a
+        ///     number that is no group of the deal is refused.
+        /// </summary>
+        private double GROUP_BEGIN_BALANCE(string groupNum)
+        {
+            var owner = DynamicGroup.DynamicDeal;
+            if (owner == null)
+                return groupNum == DynamicGroup.GroupNum ? PeriodCashflows.BeginBalance : Missing();
+            if (owner.CollatOpenings.TryGetValue(groupNum, out var opening))
+                return opening;
+            return owner.GetGroup(groupNum) != null ||
+                   DynamicGroup.Deal.DealStructures.Any(ds => ds.GroupNum == groupNum)
+                ? 0
+                : Missing();
+
+            double Missing() => throw new DealModelingException(DynamicGroup.Deal.DealName,
+                $"GROUP_BEGIN_BALANCE('{groupNum}'): the deal has no collateral group {groupNum}");
         }
 
         /// <summary>

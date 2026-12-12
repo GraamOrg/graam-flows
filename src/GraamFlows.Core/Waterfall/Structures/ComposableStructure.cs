@@ -111,10 +111,29 @@ public class ComposableStructure : BaseStructure
         ValidateStatedGroupCollateral(deal, periodCashflows);
         PoolGroupInterest(deal, periodCashflows);
 
+        // Every group the first collateral date carries is made before any of them runs it, in the
+        // order the loop below would make them, so a rule in one group can read another group's
+        // classes on the first Payment Date (graam-flows#227): made as the loop reached it, the
+        // second group did not exist while the first ran. A group's triggers are still loaded
+        // where it first runs.
+        foreach (var first in periodCashflows.GroupBy(pc => pc.CashflowDate).Take(1)
+                     .SelectMany(period => period.GroupBy(g => g.GroupNum)).Select(g => g.Single()))
+            dynDeal.AddGroup(new DynamicGroup(dynDeal.DynamicGroups.LastOrDefault(), formulaExecutor,
+                firstProjectionDate, deal, first.GroupNum,
+                first.BeginBalance + first.AccumForbearance + first.ForbearanceLiquidated));
+
         foreach (var period in periodCashflows.GroupBy(pc => pc.CashflowDate))
         {
             if (dealTerminated)
                 break;
+
+            // Each group's collateral as its distribution opens, before any group runs the date,
+            // so a rule can read another pool's (graam-flows#227): a held Collection Period opens
+            // at its first month, as the group's own `begin_balance` does below.
+            dynDeal.CollatOpenings = period.GroupBy(p => p.GroupNum).ToDictionary(g => g.Key,
+                g => heldUntilPayDate.TryGetValue(g.Key, out var heldBefore) && heldBefore.Count > 0
+                    ? heldBefore[0].BeginBalance
+                    : g.Single().BeginBalance);
 
             // Compute collateral WAC
             var totalBeginBalance = period.Sum(p => p.BeginBalance);
@@ -136,12 +155,16 @@ public class ComposableStructure : BaseStructure
                 var periodCf = periodCfGroup.Single();
                 var dynGroup = dynDeal.GetGroup(periodCf.GroupNum);
 
-                if (dynGroup == null)
+                if (!triggerMap.ContainsKey(periodCf.GroupNum))
                 {
                     var collatBal = periodCf.BeginBalance + periodCf.AccumForbearance + periodCf.ForbearanceLiquidated;
-                    dynGroup = new DynamicGroup(dynDeal.DynamicGroups.LastOrDefault(), formulaExecutor,
-                        firstProjectionDate, deal, periodCf.GroupNum, collatBal);
-                    dynDeal.AddGroup(dynGroup);
+                    if (dynGroup == null)
+                    {
+                        dynGroup = new DynamicGroup(dynDeal.DynamicGroups.LastOrDefault(), formulaExecutor,
+                            firstProjectionDate, deal, periodCf.GroupNum, collatBal);
+                        dynDeal.AddGroup(dynGroup);
+                    }
+
                     var triggerList = deal.DealTriggers.LoadTriggers(deal, assumps, dynGroup.GroupNum,
                         periodCashflows.Where(p => p.GroupNum == periodCf.GroupNum));
                     var trancheBal = dynGroup.Balance();
@@ -163,6 +186,7 @@ public class ComposableStructure : BaseStructure
                 dynGroup.CollateralWac = dynGroup.HasCrossedGroups ? collatWac : dynGroup.GroupWac;
                 dynGroup.CollateralNetWac = dynGroup.HasCrossedGroups ? collatNetWac : dynGroup.GroupNetWac;
                 dynGroup.BeginCollatBalance = periodCf.BeginBalance;
+                dynGroup.DealCollatBalance = period.Sum(p => p.Balance);
 
                 var triggers = triggerMap[dynGroup.GroupNum];
                 var adjPeriodCf = AdjustPeriodCashflows(dynGroup, periodCf);

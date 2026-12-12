@@ -39,6 +39,12 @@ public class DynamicGroup : IDealVariableProvider, IPayablesHost
 
     public DateTime FirstProjectionDate { get; }
     public IDeal Deal { get; }
+
+    /// <summary>
+    ///     The deal this group is a group of, once <see cref="Waterfall.DynamicDeal.AddGroup" /> adds it:
+    ///     how a rule reads a class another group holds (<see cref="BeginBalanceByClassOrTag" />).
+    /// </summary>
+    public DynamicDeal? DynamicDeal { get; internal set; }
     public ICollection<DynamicClass> DynamicClasses => _classByName.Values;
     public string GroupNum { get; }
     public double BalanceAtIssuance { get; private set; }
@@ -60,6 +66,12 @@ public class DynamicGroup : IDealVariableProvider, IPayablesHost
     public double GroupWac { get; set; }
     public double GroupNetWac { get; set; }
     public double BeginCollatBalance { get; set; }
+
+    /// <summary>
+    ///     Every group's collateral balance at the end of the collateral date being run: what a
+    ///     deal-wide clean-up call (group "0") tests, the same for each group on a date.
+    /// </summary>
+    public double DealCollatBalance { get; set; }
     public bool HasCrossedGroups { get; private set; }
 
     /// <summary>
@@ -509,11 +521,47 @@ public class DynamicGroup : IDealVariableProvider, IPayablesHost
         return classes.Sum(c => c.Balance);
     }
 
+    /// <summary>
+    ///     The classes' balance at the beginning of the period. A name or tag of the list that is no
+    ///     class or tag of this group is read from the deal's other groups (graam-flows#227): a deal
+    ///     of two mortgage pools tests "the Senior Percentage of either pool" and "the Aggregate
+    ///     Subordinate Percentage" on both pools' classes from each pool's group. Read before, it
+    ///     summed to 0 for the other pool's classes with no error. Only the BEGINNING balance reads
+    ///     across: it stands before any group pays the period, so the order the groups run in does
+    ///     not move it (<see cref="BalanceByClassOrTag" />, the balance as it stands mid-period,
+    ///     does depend on it and stays this group's). A name that is no class or tag of any group
+    ///     is refused, as <see cref="BalanceByClassOrTag" /> refuses it.
+    /// </summary>
     public virtual double BeginBalanceByClassOrTag(string tagName, DateTime cfDate)
     {
         var dynClasses = ClassesByNameOrTag(tagName);
-        return dynClasses.Sum(dc => dc.GetCashflow(cfDate).BeginBalance);
+        var own = dynClasses.Sum(dc => dc.GetCashflow(cfDate).BeginBalance);
+        var unheld = tagName.Split(',').Select(item => item.Trim()).Where(item => item.Length > 0)
+            .Where(item => !HoldsClassOrTag(item)).ToList();
+        if (unheld.Count == 0)
+            return own;
+
+        var others = new List<DynamicClass>();
+        foreach (var item in unheld)
+        {
+            var found = (DynamicDeal?.DynamicGroups ?? (ICollection<DynamicGroup>)Array.Empty<DynamicGroup>())
+                .Where(g => !ReferenceEquals(g, this))
+                .Where(g => g.HoldsClassOrTag(item))
+                .SelectMany(g => g.ClassesByNameOrTag(item))
+                .ToList();
+            if (found.Count == 0)
+                throw new DealModelingException(Deal.DealName,
+                    $"BEGIN_BALANCE('{tagName}'): '{item}' is no class or class tag of group {GroupNum} " +
+                    "or of any other group of the deal");
+            others.AddRange(found);
+        }
+
+        return own + others.Distinct().Except(dynClasses).Sum(dc => dc.BeginBalanceAt(cfDate));
     }
+
+    /// <summary>A class, tranche or class tag this group holds.</summary>
+    internal bool HoldsClassOrTag(string item) =>
+        ClassesByTag(item).Count > 0 || ClassByName(item) != null || DynamicClassByTrancheName(item) != null;
 
     public IEnumerable<DynamicClass> NextExchangableClass(DynamicClass dynamicClass)
     {

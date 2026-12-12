@@ -603,13 +603,16 @@ public static class UnifiedWaterfallBuilder
     /// <summary>
     ///     The pay rules of <see cref="UnifiedWaterfallDto.Groups" />: each group's steps built as
     ///     <see cref="BuildPayRules" /> builds the deal's, for "GROUP_n" (the engine runs a group's
-    ///     rules on its own collateral only), numbered after <paramref name="after" />.
+    ///     rules on its own collateral only), its computed variables first, numbered after
+    ///     <paramref name="after" />.
     /// </summary>
     public static List<PayRuleDto> BuildGroupPayRules(UnifiedWaterfallDto waterfall, int after)
     {
         var rules = new List<PayRuleDto>();
         foreach (var g in waterfall.Groups ?? new List<GroupWaterfallDto>())
-            foreach (var rule in BuildPayRules(new UnifiedWaterfallDto { Steps = g.Steps }, $"GROUP_{g.GroupNum}"))
+            foreach (var rule in BuildPayRules(
+                         new UnifiedWaterfallDto { Steps = g.Steps, ComputedVariables = g.ComputedVariables },
+                         $"GROUP_{g.GroupNum}"))
             {
                 rule.Priority = after + 1 + rules.Count;
                 rules.Add(rule);
