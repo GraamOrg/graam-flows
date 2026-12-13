@@ -23,4 +23,6 @@ public class DealTrigger : IDealTrigger
     [Database("Trigger_Formula")] public string TriggerFormula { get; set; }
 
     public string RedemptionInterest { get; set; }
+
+    public string CallBasis { get; set; }
 }

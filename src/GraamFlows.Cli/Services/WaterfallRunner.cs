@@ -271,7 +271,8 @@ public class WaterfallRunner
                     IsMandatory = triggerDto.IsMandatory,
                     PossibleValues = triggerDto.PossibleValues,
                     GroupNum = triggerDto.GroupNum,
-                    RedemptionInterest = triggerDto.RedemptionInterest
+                    RedemptionInterest = triggerDto.RedemptionInterest,
+                    CallBasis = triggerDto.CallBasis
                 };
                 deal.DealTriggers.Add(trigger);
             }

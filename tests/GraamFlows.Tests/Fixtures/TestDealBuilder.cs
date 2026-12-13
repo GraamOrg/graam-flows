@@ -684,20 +684,23 @@ public class TestDealBuilder
     }
 
     /// <summary>
-    ///     A clean-up call: the deal ends once the pool factor falls below <paramref name="pct" />%.
+    ///     A clean-up call: the deal ends once the pool factor falls below <paramref name="pct" />%, or,
+    ///     with <paramref name="callBasis" /> <c>Notes</c>, once the notes after a Payment Date's principal
+    ///     are at or below <paramref name="pct" />% of the notes at issuance.
     /// </summary>
     public TestDealBuilder WithCleanUpTermination(double pct, string? redemptionInterest = null,
-        string name = "CleanUp")
+        string name = "CleanUp", string? callBasis = null, bool mandatory = true, string group = "1")
     {
         _deal.DealTriggers.Add(new DealTrigger
         {
             DealName = _deal.DealName,
             TriggerName = name,
             TriggerType = "COLLATERAL_VALUE",
-            IsMandatory = true,
+            IsMandatory = mandatory,
             TriggerParam = pct.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            GroupNum = "1",
+            GroupNum = group,
             RedemptionInterest = redemptionInterest,
+            CallBasis = callBasis,
         });
         return this;
     }

@@ -646,6 +646,15 @@ public class TriggerDto
     ///     <c>ToPaymentDate</c>. See <c>GraamFlows.Triggers.RedemptionInterest</c>.
     /// </summary>
     public string? RedemptionInterest { get; set; }
+
+    /// <summary>
+    ///     A clean-up call only (COLLATERAL_VALUE): what its threshold measures — <c>Collateral</c>
+    ///     (default, null), the pool against the pool at issuance, or <c>Notes</c>, the notes after the
+    ///     Payment Date's principal against the notes at issuance ("the aggregate principal amount of
+    ///     the notes is 10% or less of the initial principal amount of the notes"). See
+    ///     <c>GraamFlows.Triggers.CallBasis</c>.
+    /// </summary>
+    public string? CallBasis { get; set; }
 }
 
 public class PayRuleDto
