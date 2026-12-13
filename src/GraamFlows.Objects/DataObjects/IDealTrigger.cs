@@ -18,4 +18,12 @@ public interface IDealTrigger
     ///     Read only by the termination triggers.
     /// </summary>
     string RedemptionInterest { get; }
+
+    /// <summary>
+    ///     What a clean-up call (COLLATERAL_VALUE) measures against its threshold: <c>Collateral</c>
+    ///     (null/empty — the pool's balance against the pool at issuance) or <c>Notes</c> (the notes'
+    ///     balance after the Payment Date's principal, against the notes at issuance) — see
+    ///     <c>GraamFlows.Triggers.CallBasis</c>. Read only by the clean-up trigger.
+    /// </summary>
+    string CallBasis { get; }
 }

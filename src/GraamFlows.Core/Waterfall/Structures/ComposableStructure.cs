@@ -389,6 +389,27 @@ public class ComposableStructure : BaseStructure
                 dynGroup.Terminating = terminated;
                 RunComposablePeriod(deal, rateProvider, dynGroup, adjPeriodCf, triggerValues, formulaExecutor, payRuleExecutor, executionOrder);
 
+                // A clean-up call stated on the notes ("the principal amount of the notes on that
+                // payment date will be 10% or less of the initial principal amount") reads them
+                // after this Payment Date's principal: the test above read them as the previous
+                // Payment Date left them, one Payment Date late. Tested again here, it ends the deal
+                // on the Payment Date whose principal brings the notes to the threshold.
+                if (!terminated)
+                {
+                    var notesCalls = (triggers ?? Array.Empty<ITrigger>()).Where(CollateralValueTerminationTrigger.IsNotesCall).ToList();
+                    if (notesCalls.Count > 0)
+                    {
+                        var afterPrincipal = TestAndRecordTriggers(dynGroup, notesCalls, adjPeriodCf);
+                        if (afterPrincipal.Any(tv =>
+                                tv.TriggerResultType == TriggerValueType.Executer &&
+                                tv.TriggerExecuter?.TriggerExecType == TriggerExecutionType.Terminate))
+                        {
+                            terminated = true;
+                            triggerValues = afterPrincipal;
+                        }
+                    }
+                }
+
                 // Apply deferred termination: pay off all remaining balances. The period's
                 // write-down is NOT re-applied — `RunComposablePeriod` above already ran the
                 // WRITEDOWN step off the same `WritedownAmt`, and applying it twice consumes
