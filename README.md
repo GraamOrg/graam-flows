@@ -93,14 +93,29 @@ dotnet test
 dotnet run --project src/GraamFlows.Api
 ```
 
-The API starts on `http://localhost:5200` with Swagger UI at `/swagger`. It binds to `$PORT` when set.
+The API starts on `http://127.0.0.1:5200` with Swagger UI at `/swagger`. It binds to `$PORT` when set.
+
+### Security
+
+A waterfall request's formulas are compiled and run as C# inside the API process, so anyone who can send a request to the API can run code on its host. Expose it only to callers you trust.
+
+| Variable | Effect |
+|---|---|
+| `BIND_ADDRESS` | Address to listen on. Default `127.0.0.1`: only this machine can reach the API. |
+| `GRAAMFLOWS_API_TOKEN` | When set, every route except `/health` and `/swagger` requires `Authorization: Bearer <token>`. Without it, any other route returns `401`. |
+| `GRAAMFLOWS_ALLOW_UNAUTHENTICATED` | `true` lets the API listen on a non-loopback address with no token. Without it (or a token), the API refuses to start there. Set it only when the port is published to the host's loopback alone. |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated origins a browser may call the API from. If unset, only the `Development` environment allows every origin. |
 
 ### Docker
 
+Inside a container the API must listen on `0.0.0.0` to be reachable through a published port, so give it a token:
+
 ```sh
 docker build -t graam-flows .
-docker run -p 5200:5200 graam-flows
+docker run -p 127.0.0.1:5200:5200 -e BIND_ADDRESS=0.0.0.0 -e GRAAMFLOWS_API_TOKEN="$(openssl rand -hex 32)" graam-flows
 ```
+
+With `--network host`, the default `127.0.0.1` already keeps the API on the host's loopback and needs no token. The image runs as a non-root user.
 
 ### Run the CLI
 

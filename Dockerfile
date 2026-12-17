@@ -21,4 +21,8 @@ COPY --from=build /app .
 ENV PORT=5200
 EXPOSE 5200
 
+# The API listens on 127.0.0.1 unless BIND_ADDRESS says otherwise (see README, "Docker"), and runs
+# as the image's non-root user: waterfall formulas run as code in this process.
+USER $APP_UID
+
 ENTRYPOINT ["dotnet", "GraamFlows.Api.dll"]

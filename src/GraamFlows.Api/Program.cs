@@ -1,6 +1,8 @@
 using System.Text;
 using GraamFlows.Api.Json;
 using GraamFlows.Api.Logging;
+using GraamFlows.Api.Security;
+using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.Extensions.Logging.Console;
 using Microsoft.OpenApi.Models;
 
@@ -36,26 +38,35 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
     c.SwaggerDoc("v1", new OpenApiInfo { Title = "GraamFlows API", Version = "v1" });
+    // With GRAAMFLOWS_API_TOKEN set, Swagger UI's "Authorize" sends it as a bearer token.
+    var bearer = new OpenApiSecurityScheme
+    {
+        Type = SecuritySchemeType.Http, Scheme = "bearer", In = ParameterLocation.Header,
+        Description = "The GRAAMFLOWS_API_TOKEN the API was started with.",
+        Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
+    };
+    c.AddSecurityDefinition("Bearer", bearer);
+    c.AddSecurityRequirement(new OpenApiSecurityRequirement { { bearer, Array.Empty<string>() } });
 });
 
-// Add CORS for local development
-builder.Services.AddCors(options =>
-{
-    options.AddDefaultPolicy(policy =>
-    {
-        policy.AllowAnyOrigin()
-            .AllowAnyMethod()
-            .AllowAnyHeader();
-    });
-});
+// CORS: the origins CORS_ALLOWED_ORIGINS lists; with none, every origin in Development only.
+builder.Services.AddCors();
+builder.Services.AddOptions<CorsOptions>()
+    .Configure<IConfiguration, IHostEnvironment>(ApiExposure.ConfigureCors);
 
 var app = builder.Build();
+
+// Waterfall formulas run as C# in this process: refuse to listen beyond loopback with no token.
+ApiExposure.EnsureSafeToServe(app.Configuration);
 
 // Configure the HTTP request pipeline
 app.UseSwagger();
 app.UseSwaggerUI();
 
 app.UseCors();
+
+// With GRAAMFLOWS_API_TOKEN set, every route but /health and /swagger needs it as a bearer token.
+app.UseApiToken(app.Configuration);
 
 // Decompress gzip'd request bodies. MUST run BEFORE the snake_case-normalization
 // middleware below, which reads the entire body as UTF-8 text — if it ran first it
@@ -96,7 +107,8 @@ app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "healthy", timestamp = DateTime.UtcNow }));
 
 var port = Environment.GetEnvironmentVariable("PORT") ?? "5200";
-app.Run($"http://0.0.0.0:{port}");
+var bindAddress = ApiExposure.BindAddress(app.Configuration);
+app.Run($"http://{(bindAddress.Contains(':') && !bindAddress.StartsWith('[') ? $"[{bindAddress}]" : bindAddress)}:{port}");
 
 public partial class Program
 {
