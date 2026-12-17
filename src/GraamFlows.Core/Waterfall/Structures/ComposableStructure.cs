@@ -52,7 +52,7 @@ public class ComposableStructure : BaseStructure
             .ToList();
         var triggerMap = new Dictionary<string, IList<ITrigger>>();
 
-        var formulaExecutor = new GenericExecutor(deal);
+        IFormulaExecutor formulaExecutor = new InterpreterExecutor(deal);
         var payRuleExecutor = new PayRuleExecutor(formulaExecutor, this);
         var dynDeal = new DynamicDeal(deal);
         var cashflowsBeforeFirstPay = new Dictionary<string, List<PeriodCashflows>>();

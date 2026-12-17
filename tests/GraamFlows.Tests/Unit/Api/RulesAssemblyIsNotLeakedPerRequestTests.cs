@@ -2,6 +2,7 @@ using System.Runtime.Loader;
 using FluentAssertions;
 using GraamFlows.Api.Controllers;
 using GraamFlows.Api.Models;
+using GraamFlows.RulesEngine;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -20,12 +21,12 @@ public class DefaultLoadContextCounting
 /// <summary>
 ///     A waterfall request must not leave an assembly behind.
 ///
-///     Every /api/Waterfall request compiles the deal's pay rules, triggers and coupon formulas
-///     into a RulesHost assembly with Roslyn. Those assemblies were loaded into
-///     <see cref="AssemblyLoadContext.Default" />, which is never collected, so the process grew
-///     by one assembly per request until prod had to be restarted. Identical rules now compile
-///     once and are reused, so the count is bounded by the number of distinct rule sets, not by
-///     the number of requests.
+///     Historically every /api/Waterfall request compiled the deal's pay rules, triggers and
+///     coupon formulas into a RulesHost assembly with Roslyn and loaded it into
+///     <see cref="AssemblyLoadContext.Default" />, which is never collected — a per-request leak
+///     (and the RCE this interpreter replaced). The interpreter evaluates formulas against a plain
+///     RulesHost instance and compiles nothing, so a request now loads NO new assembly at all — a
+///     strictly stronger guarantee than the old "bounded by distinct rule sets".
 ///
 ///     The test RUNS the endpoint and counts the default context's assemblies; it does not ask
 ///     the cache what it holds, so it fails on any path that loads a new assembly per request.
@@ -117,20 +118,18 @@ public class RulesAssemblyIsNotLeakedPerRequestTests
     }
 
     [Fact]
-    public void DifferentRulesStillCompileTheirOwnAssembly()
+    public void DifferentRulesAlsoLoadNoNewAssembly()
     {
-        // The cache is keyed on the generated code, so a deal whose rules differ gets its own
-        // RulesHost — sharing one across different rules would run the wrong formulas.
+        // Under the interpreter nothing is compiled, so even a deal with DIFFERENT rules loads no
+        // new assembly — the per-request leak and the formula-compilation RCE are both gone. (Under
+        // the removed Roslyn path this deal's renamed rules would have compiled their own assembly.)
         Run(SampleDeal());
         var before = LoadedAssemblies();
 
         var renamed = SampleDeal();
         renamed.DealName = renamed.DealName + "_LEAKTEST";
         Run(renamed);
-        LoadedAssemblies().Should().Be(before + 1,
-            "the deal name is part of every generated rule name, so these rules are new code");
-
-        Run(renamed);
-        LoadedAssemblies().Should().Be(before + 1, "and the second run of them reuses it");
+        LoadedAssemblies().Should().Be(before,
+            "the interpreter compiles no request-derived code, so a new rule set adds no assembly");
     }
 }

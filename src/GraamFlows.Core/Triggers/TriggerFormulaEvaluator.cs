@@ -7,25 +7,21 @@ namespace GraamFlows.Triggers;
 
 public class TriggerFormulaEvaluator : Trigger
 {
-    private readonly dynamic _rulesInstance;
+    private readonly IFormulaExecutor _executor;
 
     public TriggerFormulaEvaluator(IDeal deal, IDealTrigger trigger, IAssumptionMill assumps) : base(deal, trigger,
         assumps)
     {
-        _rulesInstance = RulesBuilder.CreateRulesInstance(deal);
+        _executor = new InterpreterExecutor(deal);
     }
 
     public override TriggerValue TestTrigger(DynamicGroup dynGroup, DateTime cashflowDate, PeriodCashflows periodCf)
     {
-        var ruleScriptType = (Type)_rulesInstance.GetType();
         var funcName = RulesBuilder.GetTriggerName(DealTrigger);
-        var ruleMethod = ruleScriptType.GetMethod(funcName);
-        if (ruleMethod == null)
-            throw new DealModelingException(DealTrigger.DealName, $"Unable to execute rule {DealTrigger.TriggerName}");
 
         var rulesResults = new RulesResults();
-        _rulesInstance.Reset(rulesResults, null, dynGroup, periodCf, null);
-        var returnValue = ruleMethod.Invoke((object)_rulesInstance, null);
+        _executor.Reset(rulesResults, null, dynGroup, periodCf, null);
+        var returnValue = _executor.EvaluateUnknown(funcName);
         if (returnValue == null)
             return new TriggerValue(DealTrigger.TriggerName);
         if (returnValue is bool boolVal)
