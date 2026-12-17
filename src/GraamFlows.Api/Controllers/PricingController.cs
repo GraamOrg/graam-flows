@@ -28,6 +28,19 @@ public class PricingController : ControllerBase
         _logger.LogInformation("pricing | {InputType} {InputValue} | {Cashflows:N0} cashflows",
             request.Params.InputType, request.Params.InputValue, request.Cashflows.Count);
 
+        // An unknown day count or compounding is refused, naming the accepted values, before anything
+        // is priced on a convention the request did not ask for.
+        try
+        {
+            GetDayCounter(request.Params.DayCount);
+            GetCompounding(request.Params.Compounding);
+            GetFrequency(request.Params.Compounding);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+
         try
         {
             // 1. Build cashflow stream from DTOs
@@ -198,13 +211,18 @@ public class PricingController : ControllerBase
     ///     first, so every name the waterfall knows prices on the same counter. "30/360 SIA" was missing
     ///     from the switch below and fell to its Actual360 default, so a class accruing 30/360 SIA was
     ///     discounted Actual/360 and its yield came out about 365/360 off. The switch now reads only
-    ///     the spellings the factory does not (spaces, "30360"), with its default unchanged.
+    ///     the spellings the factory does not (spaces, "30360"); a name neither reads is refused with 400.
     /// </summary>
     internal static IDayCounter GetDayCounter(string dayCount)
     {
+        if (string.IsNullOrWhiteSpace(dayCount))
+            throw new ArgumentException($"day_count is required. {AcceptedDayCounts}");
+
         if (CalendarFactory.TryGetDayCounter(dayCount) is { } named)
             return named;
 
+        // A name neither reads is refused, not priced on Actual/360: a typo would otherwise come back
+        // 200 on a convention nobody asked for.
         return dayCount.ToLower().Replace("/", "").Replace(" ", "") switch
         {
             "actual360" or "act360" => new Actual360(),
@@ -214,30 +232,42 @@ public class PricingController : ControllerBase
             "30360sia" or "thirty360sia" => new Thirty360Sia(),
             "30360e" or "30e360" => new Thirty360E(),
             "actualactual" or "actact" or "actualactualisda" => new ActualActualISDA(),
-            _ => new Actual360()
+            _ => throw new ArgumentException($"Unknown day_count '{dayCount}'. {AcceptedDayCounts}")
         };
     }
 
-    private static CompoundingTypeEnum GetCompounding(string compounding)
+    private const string AcceptedDayCounts =
+        "Accepted (case-insensitive): Actual/360 (ACT/360), Actual/365 (ACT/365), 30/360 (30/360 US), " +
+        "30/360 SIA, 30E/360, Actual/Actual ISDA (ACT/ACT), Actual/Actual ISMA, or any other name the " +
+        "waterfall's day counts accept.";
+
+    private const string AcceptedCompoundings =
+        "Accepted (case-insensitive): Simple, Continuous, Compounded (semiannual), Annual, SemiAnnual, " +
+        "Quarterly, Monthly.";
+
+    internal static CompoundingTypeEnum GetCompounding(string compounding)
     {
-        return compounding.ToLower() switch
+        return compounding?.ToLower() switch
         {
             "simple" => CompoundingTypeEnum.Simple,
             "continuous" => CompoundingTypeEnum.Continuous,
-            "compounded" or "semiannual" or "annual" or "quarterly" or "monthly" => CompoundingTypeEnum.Compounded,
-            _ => CompoundingTypeEnum.Compounded
+            "compounded" or "annual" or "annually" or "semiannual" or "semiannually" or "quarterly" or "monthly"
+                => CompoundingTypeEnum.Compounded,
+            _ => throw new ArgumentException($"Unknown compounding '{compounding}'. {AcceptedCompoundings}")
         };
     }
 
-    private static FrequencyTypeEnum GetFrequency(string compounding)
+    internal static FrequencyTypeEnum GetFrequency(string compounding)
     {
-        return compounding.ToLower() switch
+        return compounding?.ToLower() switch
         {
             "annual" or "annually" => FrequencyTypeEnum.Annual,
             "semiannual" or "semiannually" => FrequencyTypeEnum.Semiannual,
             "quarterly" => FrequencyTypeEnum.Quarterly,
             "monthly" => FrequencyTypeEnum.Monthly,
-            _ => FrequencyTypeEnum.Semiannual
+            // "Compounded" means semiannual; Simple and Continuous do not read a frequency.
+            "compounded" or "simple" or "continuous" => FrequencyTypeEnum.Semiannual,
+            _ => throw new ArgumentException($"Unknown compounding '{compounding}'. {AcceptedCompoundings}")
         };
     }
 }
