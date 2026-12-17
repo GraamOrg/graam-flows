@@ -858,7 +858,7 @@ public class TestDealBuilder
             });
         }
 
-        _deal.RuleAssembly = RulesBuilder.CompileRules(_deal);
+        // Formulas are interpreted on demand; no pre-compilation step is needed.
         return _deal;
     }
 }

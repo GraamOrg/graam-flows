@@ -17,7 +17,7 @@ namespace GraamFlows.RulesEngine
 {
     public class RulesHost
     {
-        private class RulesHostSpecifier
+        protected class RulesHostSpecifier
         {
             public string Id { get; }
 
@@ -32,11 +32,11 @@ namespace GraamFlows.RulesEngine
         public DynamicGroup DynamicGroup { get; set; }
         public IEnumerable<DynamicClass> PayRuleDynamicClass { get; set; }
         public PeriodCashflows PeriodCashflows { get; set; }
-        private RulesResults _rulesResults;
-        private IRateProvider _rateProvider { get; set; }
-        private DateTime _cfDate { get; set; }
-        private IEnumerable<DynamicTranche> _allTranches { get; set; }
-        private DynamicTranche _dynamicTranche { get; set; }
+        protected RulesResults _rulesResults;
+        protected IRateProvider _rateProvider { get; set; }
+        protected DateTime _cfDate { get; set; }
+        protected IEnumerable<DynamicTranche> _allTranches { get; set; }
+        protected DynamicTranche _dynamicTranche { get; set; }
 
         public double usp = 0;
         public double sp = 0;
@@ -183,7 +183,7 @@ namespace GraamFlows.RulesEngine
             _dynamicTranche.IsInterest = false;
         }
 
-        private class ClassStructureVars
+        protected class ClassStructureVars
         {
             public DynamicClass DynamicClass { get; }
             public DynamicGroup DynamicGroup { get; }
@@ -198,7 +198,7 @@ namespace GraamFlows.RulesEngine
             public double cs => creditSupport;
         }
 
-        private bool PASSED(string triggerName)
+        protected bool PASSED(string triggerName)
         {
             foreach (var trigger in triggerName.Split(','))
             {
@@ -210,7 +210,7 @@ namespace GraamFlows.RulesEngine
             return true;
         }
 
-        private bool FAILED(string triggerName)
+        protected bool FAILED(string triggerName)
         {
             foreach (var trigger in triggerName.Split(','))
             {
@@ -222,7 +222,7 @@ namespace GraamFlows.RulesEngine
             return false;
         }
 
-        private bool FAILED_ALL(string triggerName)
+        protected bool FAILED_ALL(string triggerName)
         {
             foreach (var trigger in triggerName.Split(','))
             {
@@ -239,25 +239,25 @@ namespace GraamFlows.RulesEngine
             DynamicGroup.SetVariable(varName, valueValue);
         }
 
-        private double VALUE(string triggerName)
+        protected double VALUE(string triggerName)
         {
             var triggerResult = GetTriggerValue(triggerName);
             return triggerResult.NumericValue;
         }
 
-        private void PAY(double amount)
+        protected void PAY(double amount)
         {
             _rulesResults.Pay(amount);
         }
 
-        private double VAR(string varName)
+        protected double VAR(string varName)
         {
             return DynamicGroup.GetVariable(varName, PeriodCashflows.CashflowDate);
 
             //TODO: Check triggers
         }
 
-        private double VAR2(string varName)
+        protected double VAR2(string varName)
         {
             double dblVal;
 
@@ -285,12 +285,12 @@ namespace GraamFlows.RulesEngine
             throw new Exception($"Variable {varName} does not exist as a Deal Variable or Deal Field Value");
         }
 
-        private ClassStructureVars CLASS(string className)
+        protected ClassStructureVars CLASS(string className)
         {
             return new ClassStructureVars(GetDynamicClass(className), DynamicGroup);
         }
 
-        private TriggerValue GetTriggerValue(string triggerName)
+        protected TriggerValue GetTriggerValue(string triggerName)
         {
             var triggerResult = TriggerResults.FirstOrDefault(result => result.TriggerName.Equals(triggerName, StringComparison.InvariantCultureIgnoreCase));
             if (triggerResult == null)
@@ -298,7 +298,7 @@ namespace GraamFlows.RulesEngine
             return triggerResult;
         }
 
-        private DynamicClass GetDynamicClass(string className)
+        protected DynamicClass GetDynamicClass(string className)
         {
             var dynamicClass = DynamicGroup.ClassByName(className);
             if (dynamicClass == null)
@@ -306,22 +306,22 @@ namespace GraamFlows.RulesEngine
             return dynamicClass;
         }
 
-        private double MIN(params double[] list)
+        protected double MIN(params double[] list)
         {
             return list.Min();
         }
 
-        private double MAX(params double[] list)
+        protected double MAX(params double[] list)
         {
             return list.Max();
         }
 
-        private double BALANCE(string classOrTag)
+        protected double BALANCE(string classOrTag)
         {
             return DynamicGroup.BalanceByClassOrTag(classOrTag);
         }
 
-        private double BEGIN_BALANCE(string classOrTag)
+        protected double BEGIN_BALANCE(string classOrTag)
         {
             return DynamicGroup.BeginBalanceByClassOrTag(classOrTag, PeriodCashflows.CashflowDate);
         }
@@ -332,7 +332,7 @@ namespace GraamFlows.RulesEngine
         ///     loans (graam-flows#227). 0 for a group of the deal whose collateral has ended; a
         ///     number that is no group of the deal is refused.
         /// </summary>
-        private double GROUP_BEGIN_BALANCE(string groupNum)
+        protected double GROUP_BEGIN_BALANCE(string groupNum)
         {
             var owner = DynamicGroup.DynamicDeal;
             if (owner == null)
@@ -352,12 +352,12 @@ namespace GraamFlows.RulesEngine
         /// Prevents a class or tag from recieving any principal
         /// </summary>
         /// <param name="classOrTag"></param>
-        private void LOCKOUT(string classOrTag)
+        protected void LOCKOUT(string classOrTag)
         {
             DynamicGroup.Lockout(PeriodCashflows.CashflowDate, classOrTag);
         }
 
-        private void LOCKOUT()
+        protected void LOCKOUT()
         {
             foreach (var dc in PayRuleDynamicClass)
             {
@@ -365,7 +365,7 @@ namespace GraamFlows.RulesEngine
             }
         }
 
-        private void UNLOCK()
+        protected void UNLOCK()
         {
             foreach (var payRuleDynClass in PayRuleDynamicClass)
             {
@@ -373,33 +373,33 @@ namespace GraamFlows.RulesEngine
             }
         }
 
-        private void SET_ACCRETION(string accretionClass)
+        protected void SET_ACCRETION(string accretionClass)
         {
             foreach (var payRuleDynClass in PayRuleDynamicClass)
                 payRuleDynClass.SetAccretion(accretionClass);
         }
 
-        private void SET_PAYMENT_PHASE()
+        protected void SET_PAYMENT_PHASE()
         {
             foreach (var payRuleDynClass in PayRuleDynamicClass)
                 payRuleDynClass.SetPaymentPhase(true);
         }
 
-        private void SET_ACCRUAL_PHASE()
+        protected void SET_ACCRUAL_PHASE()
         {
             foreach (var payRuleDynClass in PayRuleDynamicClass)
                 payRuleDynClass.SetPaymentPhase(false);
         }
 
         // returns the percentage of the 
-        private double BEGIN_CLASS_PCT(string classOrTag)
+        protected double BEGIN_CLASS_PCT(string classOrTag)
         {
             double balance = DynamicGroup.BeginBalanceByClassOrTag(classOrTag, PeriodCashflows.CashflowDate);
             double dealBalance = PeriodCashflows.BeginBalance;
             return balance / dealBalance;
         }
 
-        private double CLASS_PCT(string classOrTag)
+        protected double CLASS_PCT(string classOrTag)
         {
             double balance = DynamicGroup.BalanceByClassOrTag(classOrTag);
             double dealBalance = PeriodCashflows.Balance;
@@ -407,41 +407,41 @@ namespace GraamFlows.RulesEngine
         }
 
 
-        private double SUBORDINATE_BALANCE(string classOrTag)
+        protected double SUBORDINATE_BALANCE(string classOrTag)
         {
             var classes = DynamicGroup.ClassesByNameOrTag(classOrTag);
             return classes.Max(dc => dc.SubordinateBalance());
         }
 
-        private double CREDIT_SUPPORT(string classOrTag)
+        protected double CREDIT_SUPPORT(string classOrTag)
         {
             var classes = DynamicGroup.ClassesByNameOrTag(classOrTag);
             return classes.Max(dc => dc.CreditSupport());
         }
 
-        private double BEGIN_CREDIT_SUPPORT(string classOrTag)
+        protected double BEGIN_CREDIT_SUPPORT(string classOrTag)
         {
             var classes = DynamicGroup.ClassesByNameOrTag(classOrTag);
             return classes.Max(dc => dc.BeginCreditSupport(PeriodCashflows.CashflowDate));
         }
 
-        private double DETACH_POINT(string classOrTag)
+        protected double DETACH_POINT(string classOrTag)
         {
             var classes = DynamicGroup.ClassesByNameOrTag(classOrTag);
             return classes.Max(dc => dc.DetachmentPoint());
         }
 
-        private double DETACH_POINT()
+        protected double DETACH_POINT()
         {
             return PayRuleDynamicClass.Max(dc => dc.DetachmentPoint());
         }
 
-        private double BEGIN_DETACH_POINT()
+        protected double BEGIN_DETACH_POINT()
         {
             return PayRuleDynamicClass.Max(dc => dc.BeginDetachmentPoint(PeriodCashflows.CashflowDate));
         }
 
-        private ProrataStructure PRORATA(params string[] classOrTag)
+        protected ProrataStructure PRORATA(params string[] classOrTag)
         {
             var payables = new List<IPayable>();
 
@@ -453,7 +453,7 @@ namespace GraamFlows.RulesEngine
             return new ProrataStructure(payables);
         }
 
-        private ProrataStructure PRORATA(string classOrTag1, params IPayable[] payablesIn)
+        protected ProrataStructure PRORATA(string classOrTag1, params IPayable[] payablesIn)
         {
             var payables = new List<IPayable>();
             payables.AddRange(DynamicGroup.ClassesByNameOrTag(classOrTag1).Cast<IPayable>().ToList());
@@ -461,7 +461,7 @@ namespace GraamFlows.RulesEngine
             return new ProrataStructure(payables);
         }
 
-        private ProrataStructure PRORATA(string classOrTag1, string classOrTag2, params IPayable[] payablesIn)
+        protected ProrataStructure PRORATA(string classOrTag1, string classOrTag2, params IPayable[] payablesIn)
         {
             var payables = new List<IPayable>();
             payables.AddRange(DynamicGroup.ClassesByNameOrTag(classOrTag1).Cast<IPayable>().ToList());
@@ -470,7 +470,7 @@ namespace GraamFlows.RulesEngine
             return new ProrataStructure(payables);
         }
 
-        private ProrataStructure PRORATA(string classOrTag1, string classOrTag2, string classOrTag3, params IPayable[] payablesIn)
+        protected ProrataStructure PRORATA(string classOrTag1, string classOrTag2, string classOrTag3, params IPayable[] payablesIn)
         {
             var payables = new List<IPayable>();
             payables.AddRange(DynamicGroup.ClassesByNameOrTag(classOrTag1).Cast<IPayable>().ToList());
@@ -480,37 +480,37 @@ namespace GraamFlows.RulesEngine
             return new ProrataStructure(payables);
         }
 
-        private ProrataStructure PRORATA(params IPayable[] payables)
+        protected ProrataStructure PRORATA(params IPayable[] payables)
         {
             return new ProrataStructure(payables);
         }
 
-        private ShiftingInterestStructure SHIFTI(string shiftiVar, IPayable seniors, IPayable subs)
+        protected ShiftingInterestStructure SHIFTI(string shiftiVar, IPayable seniors, IPayable subs)
         {
             return new ShiftingInterestStructure(DynamicGroup, shiftiVar, seniors, subs);
         }
 
-        private ShiftingInterestStructure SHIFTI(double shiftAmt, IPayable seniors, IPayable subs)
+        protected ShiftingInterestStructure SHIFTI(double shiftAmt, IPayable seniors, IPayable subs)
         {
             return new ShiftingInterestStructure(shiftAmt, seniors, subs);
         }
 
-        private EnhancementCapStructure CSCAP(string shiftiVar, IPayable seniors, IPayable subs)
+        protected EnhancementCapStructure CSCAP(string shiftiVar, IPayable seniors, IPayable subs)
         {
             return new EnhancementCapStructure(DynamicGroup, shiftiVar, seniors, subs);
         }
 
-        private EnhancementCapStructure CSCAP(double shiftAmt, IPayable seniors, IPayable subs)
+        protected EnhancementCapStructure CSCAP(double shiftAmt, IPayable seniors, IPayable subs)
         {
             return new EnhancementCapStructure(shiftAmt, seniors, subs);
         }
 
-        private TargetBalanceStructure TARGET(string targetVar, IPayable seniors, IPayable subs)
+        protected TargetBalanceStructure TARGET(string targetVar, IPayable seniors, IPayable subs)
         {
             return new TargetBalanceStructure(DynamicGroup, targetVar, seniors, subs);
         }
 
-        private SequentialStructure SEQ(params IPayable[] payables)
+        protected SequentialStructure SEQ(params IPayable[] payables)
         {
             return new SequentialStructure(payables);
         }
@@ -524,7 +524,7 @@ namespace GraamFlows.RulesEngine
         ///     ("12A=75.0000019701;12B=74.999997756|12A=24.9999980299;12B=25.000002244"):
         ///     <see cref="SubgroupSplitStructure" />.
         /// </summary>
-        private SubgroupSplitStructure SUBGROUP_SPLIT(string shares, params IPayable[] payables)
+        protected SubgroupSplitStructure SUBGROUP_SPLIT(string shares, params IPayable[] payables)
         {
             if (payables.Any(p => p == null))
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
@@ -557,7 +557,7 @@ namespace GraamFlows.RulesEngine
             }
         }
 
-        private SplitStructure SPLIT(string shares, params IPayable[] payables)
+        protected SplitStructure SPLIT(string shares, params IPayable[] payables)
         {
             var parsed = shares.Split(',')
                 .Select(s => double.Parse(s.Trim(), System.Globalization.CultureInfo.InvariantCulture)).ToList();
@@ -574,27 +574,27 @@ namespace GraamFlows.RulesEngine
             }
         }
 
-        private PlannedAmortizationStructure PAC(string balSchedVar, IPayable senior, IPayable support)
+        protected PlannedAmortizationStructure PAC(string balSchedVar, IPayable senior, IPayable support)
         {
             return new PlannedAmortizationStructure(DynamicGroup, balSchedVar, senior, support);
         }
 
-        private SinglePlannedAmortizationClass SPAC(string balSchedVar, IPayable spac)
+        protected SinglePlannedAmortizationClass SPAC(string balSchedVar, IPayable spac)
         {
             return new SinglePlannedAmortizationClass(DynamicGroup, balSchedVar, spac);
         }
 
-        private SplitStructure PROFORMA(IPayable payable, double forma)
+        protected SplitStructure PROFORMA(IPayable payable, double forma)
         {
             return Proforma(new[] { payable }, new[] { forma });
         }
 
-        private SplitStructure PROFORMA(IPayable payable1, double forma1, IPayable payable2, double forma2)
+        protected SplitStructure PROFORMA(IPayable payable1, double forma1, IPayable payable2, double forma2)
         {
             return Proforma(new[] { payable1, payable2 }, new[] { forma1, forma2 });
         }
 
-        private SplitStructure PROFORMA(IPayable payable1, double forma1, IPayable payable2, double forma2, IPayable payable3, double forma3)
+        protected SplitStructure PROFORMA(IPayable payable1, double forma1, IPayable payable2, double forma2, IPayable payable3, double forma3)
         {
             return Proforma(new[] { payable1, payable2, payable3 }, new[] { forma1, forma2, forma3 });
         }
@@ -604,7 +604,7 @@ namespace GraamFlows.RulesEngine
         ///     fractions. They total 1 to 0.0001, and the last leg takes what the others leave, so no
         ///     cash is lost to their rounding.
         /// </summary>
-        private SplitStructure Proforma(IPayable[] payables, double[] formas)
+        protected SplitStructure Proforma(IPayable[] payables, double[] formas)
         {
             if (Math.Abs(formas.Sum() - 1) > 0.0001)
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
@@ -614,22 +614,22 @@ namespace GraamFlows.RulesEngine
             return new SplitStructure(shares, payables);
         }
 
-        private FixedStructure FIXED(string @var, IPayable @fixed, IPayable support)
+        protected FixedStructure FIXED(string @var, IPayable @fixed, IPayable support)
         {
             return new FixedStructure(DynamicGroup, @var, @fixed, support);
         }
         
-        private ForcedPaydownStructure FORCE_PAYDOWN(IPayable forced, IPayable support)
+        protected ForcedPaydownStructure FORCE_PAYDOWN(IPayable forced, IPayable support)
         {
             return new ForcedPaydownStructure(forced, support);
         }
 
-        private FixedStructure FIXED(double fixedAmt, IPayable @fixed, IPayable support)
+        protected FixedStructure FIXED(double fixedAmt, IPayable @fixed, IPayable support)
         {
             return new FixedStructure(fixedAmt, @fixed, support);
         }
 
-        private SequentialStructure SEQ(params string[] arrClasses)
+        protected SequentialStructure SEQ(params string[] arrClasses)
         {
             // careful to preserve ordering
             var payables = new List<IPayable>();
@@ -654,7 +654,7 @@ namespace GraamFlows.RulesEngine
             return new SequentialStructure(payables);
         }
 
-        private SequentialStructure SEQ(IPayable payable, string classes)
+        protected SequentialStructure SEQ(IPayable payable, string classes)
         {
             // careful to preserve ordering
             var payables = new List<IPayable>();
@@ -676,7 +676,7 @@ namespace GraamFlows.RulesEngine
             return new SequentialStructure(payables);
         }
 
-        private SequentialStructure SEQ(IPayable payable1, IPayable payable2, string classes)
+        protected SequentialStructure SEQ(IPayable payable1, IPayable payable2, string classes)
         {
             // careful to preserve ordering
             var payables = new List<IPayable>();
@@ -699,7 +699,7 @@ namespace GraamFlows.RulesEngine
             return new SequentialStructure(payables);
         }
 
-        private SequentialStructure SEQ(IPayable payable1, IPayable payable2, IPayable payable3, string classes)
+        protected SequentialStructure SEQ(IPayable payable1, IPayable payable2, IPayable payable3, string classes)
         {
             // careful to preserve ordering
             var payables = new List<IPayable>();
@@ -723,7 +723,7 @@ namespace GraamFlows.RulesEngine
             return new SequentialStructure(payables);
         }
 
-        private SequentialStructure SEQ(string classes, params IPayable[] payablesIn)
+        protected SequentialStructure SEQ(string classes, params IPayable[] payablesIn)
         {
             // careful to preserve ordering
             var payables = new List<IPayable>();
@@ -749,86 +749,86 @@ namespace GraamFlows.RulesEngine
             return new SequentialStructure(payables);
         }
 
-        private IPayable SINGLE(string @class)
+        protected IPayable SINGLE(string @class)
         {
             var dynClass = DynamicGroup.ClassByName(@class);
             return dynClass;
         }
 
-        private void SET_SCHED_STRUCT(IPayable payable)
+        protected void SET_SCHED_STRUCT(IPayable payable)
         {
             DynamicGroup.ScheduledPayable = payable;
         }
 
-        private void SET_PREPAY_STRUCT(IPayable payable)
+        protected void SET_PREPAY_STRUCT(IPayable payable)
         {
             DynamicGroup.PrepayPayable = payable;
         }
 
-        private void SET_RECOV_STRUCT(IPayable payable)
+        protected void SET_RECOV_STRUCT(IPayable payable)
         {
             DynamicGroup.RecoveryPayable = payable;
         }
 
-        private void SET_PRIN_STRUCT(IPayable payable)
+        protected void SET_PRIN_STRUCT(IPayable payable)
         {
             SET_SCHED_STRUCT(payable);
             SET_PREPAY_STRUCT(payable);
             SET_RECOV_STRUCT(payable);
         }
 
-        private void SET_ACC_STRUCT(IPayable payable)
+        protected void SET_ACC_STRUCT(IPayable payable)
         {
             DynamicGroup.AccrualPayable = payable;
         }
 
-        private void SET_SPEC_ACC_STRUCT(string className, IPayable payable)
+        protected void SET_SPEC_ACC_STRUCT(string className, IPayable payable)
         {
             DynamicGroup.SetAccrualPayableForAccrual(className, payable);
         }
 
-        private void SET_RESERVE_STRUCT(IPayable payable)
+        protected void SET_RESERVE_STRUCT(IPayable payable)
         {
             DynamicGroup.ReservePayable = payable;
         }
 
-        private void SET_EXCH_STRUCT(string remic, IPayable payable)
+        protected void SET_EXCH_STRUCT(string remic, IPayable payable)
         {
             DynamicGroup.SetExchPayableForRemic(remic, payable);
         }
 
         // Unified waterfall structure commands
-        private void SET_INTEREST_STRUCT(IPayable payable)
+        protected void SET_INTEREST_STRUCT(IPayable payable)
         {
             DynamicGroup.InterestPayable = payable;
         }
 
-        private void SET_WRITEDOWN_STRUCT(IPayable payable)
+        protected void SET_WRITEDOWN_STRUCT(IPayable payable)
         {
             DynamicGroup.WritedownPayable = payable;
         }
 
-        private void SET_EXCESS_STRUCT(IPayable payable)
+        protected void SET_EXCESS_STRUCT(IPayable payable)
         {
             DynamicGroup.ExcessPayable = payable;
         }
 
-        private void SET_TURBO_STRUCT(IPayable payable)
+        protected void SET_TURBO_STRUCT(IPayable payable)
         {
             DynamicGroup.TurboPayable = payable;
         }
 
-        private void SET_RELEASE_STRUCT(IPayable payable)
+        protected void SET_RELEASE_STRUCT(IPayable payable)
         {
             DynamicGroup.ReleasePayable = payable;
         }
 
-        private void SET_SUPPL_STRUCT(IPayable payable)
+        protected void SET_SUPPL_STRUCT(IPayable payable)
         {
             DynamicGroup.SupplementalPayable = payable;
         }
 
-        private void SET_CAP_CARRYOVER_STRUCT(IPayable payable)
+        protected void SET_CAP_CARRYOVER_STRUCT(IPayable payable)
         {
             DynamicGroup.CapCarryoverPayable = payable;
         }
@@ -837,19 +837,19 @@ namespace GraamFlows.RulesEngine
         // ML_NOTIONAL / ML_INTEREST build one rung each; SET_MODLOSS_STRUCT takes them in
         // document order. Two verbs rather than one with a flag, so a deal's ladder reads the
         // way the prospectus prints it and a mistyped effect is a compile error, not a number.
-        private ModificationLossRung ML_NOTIONAL(IPayable target)
+        protected ModificationLossRung ML_NOTIONAL(IPayable target)
         {
             return new ModificationLossRung(ModificationLossEffect.Notional,
                 RequireRungTarget(target, "NOTIONAL"));
         }
 
-        private ModificationLossRung ML_NOTIONAL(IPayable target, int expectedClasses)
+        protected ModificationLossRung ML_NOTIONAL(IPayable target, int expectedClasses)
         {
             return new ModificationLossRung(ModificationLossEffect.Notional,
                 RequireRungTarget(target, "NOTIONAL", expectedClasses));
         }
 
-        private ModificationLossRung ML_INTEREST(IPayable target)
+        protected ModificationLossRung ML_INTEREST(IPayable target)
         {
             return new ModificationLossRung(ModificationLossEffect.Interest,
                 RequireRungTarget(target, "INTEREST"));
@@ -866,7 +866,7 @@ namespace GraamFlows.RulesEngine
         ///     not). Measured on the STACR sample: mistyping the first rung's class moved
         ///     18,634,842 out of B-3H's notional and into B-2H's interest, with no error.
         /// </summary>
-        private IPayable RequireRungTarget(IPayable target, string effect, int expectedClasses = 0)
+        protected IPayable RequireRungTarget(IPayable target, string effect, int expectedClasses = 0)
         {
             var resolved = target?.Leafs().OfType<DynamicClass>().Count() ?? 0;
 
@@ -896,12 +896,12 @@ namespace GraamFlows.RulesEngine
                 + "single-group only today; agency CRT, which is what states one, is single-group.");
         }
 
-        private ModificationLossRung ML_INTEREST(IPayable target, string capClass)
+        protected ModificationLossRung ML_INTEREST(IPayable target, string capClass)
         {
             return ML_INTEREST(target, capClass, 0);
         }
 
-        private ModificationLossRung ML_INTEREST(IPayable target, string capClass, int expectedClasses)
+        protected ModificationLossRung ML_INTEREST(IPayable target, string capClass, int expectedClasses)
         {
             // This overload is the ONLY one the unified builder emits for an interest rung, and
             // it used to check nothing: a SINGLE that did not resolve dereferenced null (a raw
@@ -924,7 +924,7 @@ namespace GraamFlows.RulesEngine
             return new ModificationLossRung(ModificationLossEffect.Interest, target, capClass);
         }
 
-        private void SET_MODLOSS_STRUCT(params ModificationLossRung[] rungs)
+        protected void SET_MODLOSS_STRUCT(params ModificationLossRung[] rungs)
         {
             // Order-independent in BOTH directions. Replacing the ladder outright dropped a
             // WriteUpClass a preceding SET_MODLOSS_WRITEUP had set — the exact loss the comment
@@ -944,7 +944,7 @@ namespace GraamFlows.RulesEngine
         // whose class does not resolve, a class of more than one tranche, a duplicate class or
         // shares that do not total 100% are refused: each would pay a penalty dollar to the
         // wrong class or to none, and the run would look complete.
-        private PrepaymentPenaltyShare PENALTY_SHARE(IPayable target, double pct)
+        protected PrepaymentPenaltyShare PENALTY_SHARE(IPayable target, double pct)
         {
             if (target is not DynamicClass dynClass)
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
@@ -961,7 +961,7 @@ namespace GraamFlows.RulesEngine
             return new PrepaymentPenaltyShare(dynClass, pct);
         }
 
-        private void SET_PENALTY_STRUCT(params PrepaymentPenaltyShare[] shares)
+        protected void SET_PENALTY_STRUCT(params PrepaymentPenaltyShare[] shares)
         {
             if (shares == null || shares.Length == 0)
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
@@ -979,7 +979,7 @@ namespace GraamFlows.RulesEngine
             DynamicGroup.PrepaymentPenaltyAllocation = new PrepaymentPenaltyAllocation(shares.ToList());
         }
 
-        private void SET_MODLOSS_WRITEUP(string className)
+        protected void SET_MODLOSS_WRITEUP(string className)
         {
             DynamicGroup.ModificationLossLadder ??= new ModificationLossLadder(null);
 
@@ -997,14 +997,14 @@ namespace GraamFlows.RulesEngine
             DynamicGroup.ModificationLossLadder.WriteUpClass = writeUpClass;
         }
 
-        private void SET_SUPPL_CONFIG(string capVariable, string subTranches, string seniorTranches)
+        protected void SET_SUPPL_CONFIG(string capVariable, string subTranches, string seniorTranches)
         {
             DynamicGroup.SupplementalCapVariable = capVariable;
             DynamicGroup.SupplementalOfferedTranches = subTranches.Split(',').Select(t => t.Trim()).ToList();
             DynamicGroup.SupplementalSeniorTranches = seniorTranches.Split(',').Select(t => t.Trim()).ToList();
         }
 
-        private double COUPON(params string[] trancheList)
+        protected double COUPON(params string[] trancheList)
         {
             double interest = 0;
             foreach (var tranDelim in trancheList)
@@ -1023,7 +1023,7 @@ namespace GraamFlows.RulesEngine
             return COUPON(interest);
         }
 
-        private double COUPON(double interest)
+        protected double COUPON(double interest)
         {
             var tcf = _dynamicTranche.GetCashflow(_cfDate);
             var balance = _dynamicTranche.TrancheBalance(tcf);
@@ -1032,7 +1032,7 @@ namespace GraamFlows.RulesEngine
             return cpn;
         }
       
-        private double COUPON(string tranche, double weight)
+        protected double COUPON(string tranche, double weight)
         {
             double interest = 0;
             var tran = LookupTranche(tranche, "RulesHost.COUPON");
@@ -1042,7 +1042,7 @@ namespace GraamFlows.RulesEngine
             return COUPON(interest);
         }
 
-        private double COUPON(string tranche1, double weight1, string tranche2, double weight2)
+        protected double COUPON(string tranche1, double weight1, string tranche2, double weight2)
         {
             double interest = 0;
 
@@ -1059,7 +1059,7 @@ namespace GraamFlows.RulesEngine
             return COUPON(interest);
         }
 
-        private double COUPON(string tranche1, double weight1, string tranche2, double weight2, string tranche3, double weight3)
+        protected double COUPON(string tranche1, double weight1, string tranche2, double weight2, string tranche3, double weight3)
         {
             double interest = 0;
 
@@ -1081,7 +1081,7 @@ namespace GraamFlows.RulesEngine
             return COUPON(interest);
         }
 
-        private double INTEREST(string tranche, double weight)
+        protected double INTEREST(string tranche, double weight)
         {
             double interest = 0;
             var tran = LookupTranche(tranche, "RulesHost.INTEREST");
@@ -1091,13 +1091,13 @@ namespace GraamFlows.RulesEngine
             return interest;
         }
 
-        private DynamicTranche LookupTranche(string tranche, string contextLabel) =>
+        protected DynamicTranche LookupTranche(string tranche, string contextLabel) =>
             _allTranches.SingleByName(
                 t => t.Tranche.TrancheName,
                 tranche,
                 $"{contextLabel} (deal '{DynamicGroup.Deal.DealName}'): tranche reference");
 
-        private double INTEREST(string tranche1, double weight1, string tranche2, double weight2)
+        protected double INTEREST(string tranche1, double weight1, string tranche2, double weight2)
         {
             double interest = 0;
             interest += INTEREST(tranche1, weight1);
@@ -1105,7 +1105,7 @@ namespace GraamFlows.RulesEngine
             return interest;
         }
 
-        private double INTEREST(string tranche1, double weight1, string tranche2, double weight2, string tranche3, double weight3)
+        protected double INTEREST(string tranche1, double weight1, string tranche2, double weight2, string tranche3, double weight3)
         {
             double interest = 0;
             interest += INTEREST(tranche1, weight1);
@@ -1114,14 +1114,14 @@ namespace GraamFlows.RulesEngine
             return interest;
         }
 
-        private double IF(bool cond, double if_true, double if_false = 0)
+        protected double IF(bool cond, double if_true, double if_false = 0)
         {
             if (cond)
                 return if_true;
             return if_false;
         }
       
-        private double WAC(params string[] trancheList)
+        protected double WAC(params string[] trancheList)
         {
             double interest = 0;
             double balance = 0;
@@ -1155,5 +1155,5 @@ namespace GraamFlows.RulesEngine
                 }
             }
         }
-
-//}}
+    }
+}

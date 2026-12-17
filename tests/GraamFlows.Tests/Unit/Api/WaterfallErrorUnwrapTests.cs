@@ -7,8 +7,8 @@ using Xunit;
 namespace GraamFlows.Tests.Unit.Api;
 
 /// <summary>
-///     Pay rules are invoked by reflection (<c>GenericExecutor.EvaluateUnknown</c>), so every
-///     deal-authoring guard in RulesHost reaches the controller wrapped in a
+///     A formula's finance functions are dispatched to RulesHost by reflection, so a
+///     deal-authoring guard in RulesHost can reach the controller wrapped in a
 ///     TargetInvocationException whose own message is "Exception has been thrown by the target
 ///     of an invocation." Returning that told the caller nothing about which rule was wrong —
 ///     and graam-harmony #4830's fallback reads the error to decide what to say.

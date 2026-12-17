@@ -61,15 +61,8 @@ public class CfCore
                 dealCashflows.AddPeriodCashflow(cf);
         }
 
-        // check if the deal pay rules have been compiled
-        Task ruleCompileTask = null;
-        if (Deal.RuleAssembly == null)
-            lock (Deal)
-            {
-                if (Deal.RuleAssembly == null) ruleCompileTask = Task.Factory.StartNew(() => CompileRules(Deal));
-            }
-
-        ruleCompileTask?.Wait();
+        // Formulas are interpreted on demand against a per-executor RulesHost, so there is no per-deal
+        // assembly to compile ahead of time.
         return dealCashflows;
     }
 
@@ -1076,8 +1069,4 @@ public class CfCore
             Rep(zeroRow), Rep(zeroRow), Rep(zeroRow));
     }
 
-    public static void CompileRules(IDeal deal)
-    {
-        deal.RuleAssembly = RulesBuilder.CompileRules(deal);
-    }
 }

@@ -7,7 +7,6 @@ namespace GraamFlows.Triggers;
 public class DelinqBalanceAvgCalcTrigger : Trigger
 {
     private readonly int _months;
-    private readonly dynamic _rulesInstance;
     private readonly string _varName;
     private readonly string _varNameQueue;
 
@@ -17,7 +16,9 @@ public class DelinqBalanceAvgCalcTrigger : Trigger
         _months = trigger.TriggerParam == null ? 6 : int.Parse(trigger.TriggerParam);
         _varName = trigger.TriggerName;
         _varNameQueue = $"{_varName}Queue";
-        _rulesInstance = RulesBuilder.CreateRulesInstance(deal);
+        // This trigger computes a rolling average directly; it never evaluates a formula, so it needs
+        // no rules instance (the old RulesBuilder.CreateRulesInstance call here was dead and forced a
+        // per-trigger compile).
     }
 
     public override TriggerValue TestTrigger(DynamicGroup dynGroup, DateTime cashflowDate, PeriodCashflows periodCf)

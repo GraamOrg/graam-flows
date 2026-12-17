@@ -248,11 +248,11 @@ public class WaterfallController : ControllerBase
     }
 
     /// <summary>
-    ///     The exception a caller can act on. Pay rules are invoked by reflection
-    ///     (<c>GenericExecutor.EvaluateUnknown</c>), so anything a rule throws — every
-    ///     deal-authoring guard in RulesHost — arrives wrapped in a TargetInvocationException
-    ///     whose own message is the useless "Exception has been thrown by the target of an
-    ///     invocation." Returning that told the caller nothing about which rule was wrong.
+    ///     The exception a caller can act on. The interpreter dispatches a formula's finance
+    ///     functions to RulesHost by reflection and re-throws their real exception directly, but a
+    ///     call that still surfaces as a TargetInvocationException (whose own message is the useless
+    ///     "Exception has been thrown by the target of an invocation.") is unwrapped here so the
+    ///     caller sees the deal-authoring guard that actually fired.
     /// </summary>
     public static Exception Unwrap(Exception ex)
     {
@@ -672,10 +672,7 @@ public class WaterfallController : ControllerBase
         // Calculate balance at issuance (use provided value or sum from tranches)
         deal.BalanceAtIssuance = dto.BalanceAtIssuance ?? deal.Tranches.Sum(t => t.OriginalBalance);
 
-        // Always compile rules - GenericExecutor requires RulesHost class with Reset() method
-        // Even simple waterfalls need the base RulesHost infrastructure
-        deal.RuleAssembly = RulesBuilder.CompileRules(deal);
-
+        // Formulas are interpreted against a plain RulesHost instance; nothing is compiled.
         return deal;
     }
 
