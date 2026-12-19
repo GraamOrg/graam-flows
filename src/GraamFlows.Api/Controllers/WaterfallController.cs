@@ -346,6 +346,7 @@ public class WaterfallController : ControllerBase
                 HolidayCalendar = "Settlement",
                 CouponFormula = trancheDto.CouponFormula,
                 StatedCoupon = trancheDto.StatedCoupon == true,
+                GuaranteedMaturityDate = trancheDto.GuaranteedMaturityDate,
                 Deal = deal,
                 ReserveConfig = trancheDto.ReserveConfig?.ToConfig(dto.BalanceAtIssuance)
             };

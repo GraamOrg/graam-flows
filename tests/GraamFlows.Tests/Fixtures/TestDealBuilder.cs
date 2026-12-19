@@ -454,6 +454,54 @@ public class TestDealBuilder
         return this;
     }
 
+    /// <summary>A class's guaranteed maturity (a Guaranteed Maturity Class's GMC Mandatory Redemption).</summary>
+    public TestDealBuilder WithGuaranteedMaturity(string name, DateTime date)
+    {
+        ((Tranche)_deal.Tranches.First(t => t.TrancheName == name)).GuaranteedMaturityDate = date;
+        return this;
+    }
+
+    /// <summary>
+    ///     An interest-only class whose notional follows <paramref name="follows" /> (PayFrom Notional):
+    ///     "reduces proportionately with GB".
+    /// </summary>
+    public TestDealBuilder WithNotionalClass(string name, string follows, double notional, double couponPct)
+    {
+        _deal.Tranches.Add(new Tranche
+        {
+            TrancheName = name,
+            DealName = _deal.DealName,
+            OriginalBalance = notional,
+            Factor = 1.0,
+            CouponType = "Fixed",
+            FixedCoupon = couponPct,
+            TrancheType = "Exchanged",
+            CashflowType = "IO",
+            ClassReference = name,
+            FirstPayDate = _firstPayDate,
+            FirstSettleDate = _firstSettleDate ?? _firstPayDate.AddMonths(-1),
+            LegalMaturityDate = _firstPayDate.AddYears(10),
+            StatedMaturityDate = _firstPayDate.AddYears(8),
+            PayFrequency = 12,
+            PayDelay = 0,
+            PayDay = _firstPayDate.Day,
+            DayCount = "30/360",
+            BusinessDayConvention = "Following",
+            HolidayCalendar = "Settlement",
+            Deal = _deal
+        });
+        _deal.DealStructures.Add(new DealStructure
+        {
+            DealName = _deal.DealName,
+            ClassGroupName = name,
+            SubordinationOrder = 95,
+            PayFrom = "Notional",
+            ExchangableTranche = follows,
+            GroupNum = "1"
+        });
+        return this;
+    }
+
     public TestDealBuilder WithExpenseTranche(string name, double formulaAmount, int subOrder = 99,
         string? formula = null)
     {

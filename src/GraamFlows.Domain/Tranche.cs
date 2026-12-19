@@ -78,6 +78,9 @@ public class Tranche : ITranche
     /// <inheritdoc cref="ITranche.StatedCoupon" />
     public bool StatedCoupon { get; set; }
 
+    /// <inheritdoc cref="ITranche.GuaranteedMaturityDate" />
+    public DateTime? GuaranteedMaturityDate { get; set; }
+
     [Database("Description")] public string Description { get; set; }
 
     [Database("Interest_Priority")] public int InterestPriority { get; set; }

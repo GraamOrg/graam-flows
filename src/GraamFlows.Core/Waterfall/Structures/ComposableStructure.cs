@@ -54,6 +54,7 @@ public class ComposableStructure : BaseStructure
 
         var formulaExecutor = new GenericExecutor(deal);
         var payRuleExecutor = new PayRuleExecutor(formulaExecutor, this);
+        GuaranteedMaturity.Validate(deal);
         var dynDeal = new DynamicDeal(deal);
         var cashflowsBeforeFirstPay = new Dictionary<string, List<PeriodCashflows>>();
         // Every group that had collateral BEFORE the boundary, recorded whatever the policy

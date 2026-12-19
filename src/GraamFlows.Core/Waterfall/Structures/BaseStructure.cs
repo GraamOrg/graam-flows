@@ -347,6 +347,13 @@ public abstract class BaseStructure : IWaterfall
             if (!paying)
                 continue;
 
+            // A Guaranteed Maturity Class the guarantor has redeemed is retired: it is paid none of
+            // its components' principal or interest after its redemption, though they go on paying.
+            var guaranteed = exchClass.Tranche.GuaranteedMaturityDate != null;
+            if (guaranteed && GuaranteedMaturity.Reached(exchClass.Tranche, cashflowDate) &&
+                exchClass.Balance < 0.005)
+                continue;
+
             if (accreting != null && components is { Count: > 0 } &&
                 AccretingAggregate.TryPay(deal!, exchClass, components, cashflowDate, accreting))
                 continue;
@@ -414,6 +421,13 @@ public abstract class BaseStructure : IWaterfall
                 exchClass.Pay(cashflowDate, usp, sp);
 
             exchClass.Writedown(cashflowDate, Math.Min(wd, exchClass.Balance));
+
+            // Its guaranteed maturity: after this Payment Date's principal, the guarantor pays the
+            // rest of its balance (a redemption, reported as unscheduled principal as a call's payoff
+            // is). Its interest below is this Payment Date's, on its balance before either.
+            if (guaranteed && GuaranteedMaturity.Reached(exchClass.Tranche, cashflowDate) &&
+                exchClass.Balance > 0)
+                exchClass.Pay(cashflowDate, exchClass.Balance, 0);
 
             PayExchangeInterest(exchClass.DynamicGroup, exchClass, components, cashflowDate, rateProvider);
         }
