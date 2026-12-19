@@ -117,6 +117,15 @@ public class AssetDto
     public string GroupNum { get; set; } = "0";
 
     /// <summary>
+    ///     The subgroup of <see cref="GroupNum" /> the asset is in, when the group's principal is
+    ///     allocated by subgroup (<c>SUBGROUP_SPLIT</c>). Each subgroup is projected on its own, and
+    ///     its rows come back as rows of <see cref="GroupNum" /> stating the subgroup, the shape the
+    ///     waterfall reads (<see cref="PeriodCashflowDto.Subgroup" />). A subgroup belongs to one
+    ///     group and is not itself a group number of the request.
+    /// </summary>
+    public string? Subgroup { get; set; }
+
+    /// <summary>
     ///     The coupon's day count: "30/360" (the default when absent) or "Actual/360". Any other
     ///     spelling is rejected rather than accrued as 30/360.
     /// </summary>
