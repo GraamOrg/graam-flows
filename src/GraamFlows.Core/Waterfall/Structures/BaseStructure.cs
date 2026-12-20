@@ -349,10 +349,15 @@ public abstract class BaseStructure : IWaterfall
 
             // A Guaranteed Maturity Class the guarantor has redeemed is retired: it is paid none of
             // its components' principal or interest after its redemption, though they go on paying.
+            // It still reports the Payment Date, at nothing, as every other retired class does to the
+            // deal's last Payment Date.
             var guaranteed = exchClass.Tranche.GuaranteedMaturityDate != null;
             if (guaranteed && GuaranteedMaturity.Reached(exchClass.Tranche, cashflowDate) &&
                 exchClass.Balance < 0.005)
+            {
+                exchClass.Pay(cashflowDate, 0, 0);
                 continue;
+            }
 
             if (accreting != null && components is { Count: > 0 } &&
                 AccretingAggregate.TryPay(deal!, exchClass, components, cashflowDate, accreting))

@@ -151,4 +151,70 @@ public class GuaranteedMaturityTests
         act.Should().Throw<Exception>().Which.ToString().Should()
             .Contain("GX states a guaranteedMaturityDate").And.Contain("payFrom \"Exchange\"");
     }
+
+    [Fact]
+    public void ARedeemedClassReportsEveryPaymentDateToTheDealsEndAtNothing()
+    {
+        // As every other retired class does: a reader lining classes up by Payment Date finds it.
+        var (_, cf) = Deal(PaymentDate(6)).BuildAndRun(Pool());
+        var gb = Rows(cf, "GB");
+        var gx = Rows(cf, "GX");
+
+        gb.Keys.Should().BeEquivalentTo(gx.Keys, "the redeemed class has a row on each of the deal's Payment Dates");
+        foreach (var row in gb.Where(r => r.Key > PaymentDate(6)).Select(r => r.Value))
+        {
+            row.BeginBalance.Should().Be(0);
+            row.Balance.Should().Be(0);
+            Principal(row).Should().Be(0);
+            row.Interest.Should().Be(0);
+        }
+    }
+
+    [Fact]
+    public void AGuaranteedMaturityOnAnInterestOnlyClassIsRefused()
+    {
+        // An exchange class sent as an interest-only tranche has no principal to redeem: its notional
+        // would be zeroed on the date.
+        var deal = Deal(null).WithExchangeClass("GJ", 70, "GX").WithGuaranteedMaturity("GJ", PaymentDate(6)).Build();
+        ((GraamFlows.Domain.Tranche)deal.Tranches.First(t => t.TrancheName == "GJ")).CashflowType = "IO";
+        var act = () => GraamFlows.Waterfall.GuaranteedMaturity.Validate(deal);
+        act.Should().Throw<Exception>().Which.ToString().Should()
+            .Contain("GJ states a guaranteedMaturityDate").And.Contain("interest-only");
+    }
+
+    [Fact]
+    public void AGuaranteedMaturityOnAClassWhoseNotionalFollowsAnotherIsRefused()
+    {
+        var deal = Deal(null).WithExchangeClass("GJ", 70, "GX").WithGuaranteedMaturity("GJ", PaymentDate(6)).Build();
+        ((GraamFlows.Domain.DealStructure)deal.DealStructures.First(ds => ds.ClassGroupName == "GJ"))
+            .NotionalReference = "GX";
+        var act = () => GraamFlows.Waterfall.GuaranteedMaturity.Validate(deal);
+        act.Should().Throw<Exception>().Which.ToString().Should()
+            .Contain("GJ states a guaranteedMaturityDate").And.Contain("interest-only");
+    }
+
+    [Fact]
+    public void AGuaranteedMaturityOnAClassOfAccretingClassesIsRefused()
+    {
+        var deal = (GraamFlows.Domain.Deal)Deal(PaymentDate(6)).Build();
+        deal.AccretingPassThroughs = new[] { new AccretingPassThroughConfig { PrincipalClasses = new[] { "GX" } } };
+        var act = () => GraamFlows.Waterfall.GuaranteedMaturity.Validate(deal);
+        act.Should().Throw<Exception>().Which.ToString().Should()
+            .Contain("GB states a guaranteedMaturityDate").And.Contain("accreting pass-through");
+    }
+
+    [Fact]
+    public void AGuaranteedMaturityBeforeTheFirstPaymentDateIsRefused()
+    {
+        var act = () => Deal(FirstPayDate.AddMonths(-1)).BuildAndRun(Pool());
+        act.Should().Throw<Exception>().Which.ToString().Should()
+            .Contain("GB states a guaranteedMaturityDate").And.Contain("before its first Payment Date");
+    }
+
+    [Fact]
+    public void AGuaranteedMaturityInTheFirstPaymentDatesMonthIsAccepted()
+    {
+        var (_, cf) = Deal(new DateTime(FirstPayDate.Year, FirstPayDate.Month, 1)).BuildAndRun(Pool());
+        Rows(cf, "GB")[PaymentDate(1)].Balance.Should().BeApproximately(0, 0.01);
+    }
 }
