@@ -67,6 +67,16 @@ public sealed class RunFile
         return WalDiffDecimals is { } d ? Math.Round(diff, d, MidpointRounding.ToEven) : diff;
     }
 
+    /// <summary>
+    ///     Subgroup → its group, for a deal that pays a group by subgroup (<c>SUBGROUP_SPLIT</c>): the
+    ///     caller projected each subgroup's collateral under the subgroup's own number and posted its
+    ///     rows to the waterfall as rows of the group stating that subgroup. A row of the collateral
+    ///     response numbered by a subgroup here is posted that way (<see cref="RunFileRunner" />),
+    ///     before any <see cref="RunFileScenario.CollateralAdjustments" />. A scenario's own map
+    ///     replaces this one.
+    /// </summary>
+    public Dictionary<string, string>? CollateralSubgroups { get; set; }
+
     public List<RunFileScenario> Scenarios { get; set; } = new();
 
     public static readonly JsonSerializerOptions ReadOptions = new()
@@ -146,6 +156,9 @@ public sealed class RunFileScenario
 
     public JsonObject? CalcCollateral { get; set; }
     public JsonObject? Waterfall { get; set; }
+
+    /// <summary>The scenario's subgroup → group map, when it differs from the file's (<see cref="RunFile.CollateralSubgroups" />).</summary>
+    public Dictionary<string, string>? CollateralSubgroups { get; set; }
 
     /// <summary>Amounts the caller added to the engine's collateral rows before posting them to the waterfall.</summary>
     public List<CollateralAdjustment>? CollateralAdjustments { get; set; }

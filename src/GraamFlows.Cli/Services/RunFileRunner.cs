@@ -56,6 +56,7 @@ public sealed class RunFileRunner
             collateral = Unwrap(new CalcCollateralController(NullLogger<CalcCollateralController>.Instance)
                 .Calculate(calcRequest), "CalcCollateral");
             rows = JsonSerializer.SerializeToNode(collateral.Cashflows, ApiJson.Options)!.AsArray();
+            ApplySubgroups(rows, scenario.CollateralSubgroups ?? file.CollateralSubgroups);
             ApplyAdjustments(rows, scenario);
         }
 
@@ -77,6 +78,28 @@ public sealed class RunFileRunner
         var json = ApiJson.NormalizeKeys(body.ToJsonString(), ApiJson.NameKeyedFields);
         return JsonSerializer.Deserialize<T>(json, ApiJson.Options)
                ?? throw new InvalidOperationException($"The {typeof(T).Name} body is empty.");
+    }
+
+    /// <summary>
+    ///     Each row numbered by a subgroup of <paramref name="subgroups" /> becomes a row of its group
+    ///     stating that subgroup (<c>groupNum</c> "2A" → <c>groupNum</c> "2", <c>subgroup</c> "2A"), as
+    ///     the caller posted it; every other row is left as the engine returned it.
+    /// </summary>
+    public static void ApplySubgroups(JsonArray rows, IReadOnlyDictionary<string, string>? subgroups)
+    {
+        if (subgroups is not { Count: > 0 })
+            return;
+        foreach (var node in rows)
+        {
+            if (node is not JsonObject row)
+                continue;
+            var key = row.Select(p => p.Key)
+                .FirstOrDefault(k => string.Equals(k, "groupNum", StringComparison.OrdinalIgnoreCase));
+            if (key is null || row[key] is not JsonValue v || !subgroups.TryGetValue(v.ToString(), out var group))
+                continue;
+            row["subgroup"] = v.ToString();
+            row[key] = group;
+        }
     }
 
     private static void ApplyAdjustments(JsonArray rows, RunFileScenario scenario)

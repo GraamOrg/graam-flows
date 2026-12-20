@@ -197,6 +197,35 @@ public class RunFileTests
     }
 
     [Fact]
+    public void A_subgroup_row_is_posted_as_a_row_of_its_group_stating_the_subgroup()
+    {
+        // Rows projected under subgroups 2A and 2B of Group 2, and one of Group 1.
+        var rows = new JsonArray(
+            new JsonObject { ["groupNum"] = "2A", ["interest"] = 1.0 },
+            new JsonObject { ["groupNum"] = "2B", ["interest"] = 2.0 },
+            new JsonObject { ["groupNum"] = "1", ["interest"] = 3.0 });
+        RunFileRunner.ApplySubgroups(rows, new Dictionary<string, string> { ["2A"] = "2", ["2B"] = "2" });
+
+        rows.Select(r => (r!["groupNum"]!.ToString(), r["subgroup"]?.ToString())).Should().Equal(
+            ("2", "2A"), ("2", "2B"), ("1", null));
+        rows[0]!["interest"]!.GetValue<double>().Should().Be(1.0);
+    }
+
+    [Fact]
+    public void A_subgroup_map_with_no_subgroup_in_the_collateral_changes_nothing()
+    {
+        var file = File();
+        var plain = new RunFileRunner().Run(file, file.Scenarios[1]);
+        file.CollateralSubgroups = new Dictionary<string, string> { ["9A"] = "9" };
+        var mapped = new RunFileRunner().Run(file, file.Scenarios[1]);
+        mapped.Wal("A", null).Should().Be(plain.Wal("A", null));
+        // A scenario's own map replaces the file's.
+        file.Scenarios[1].CollateralSubgroups = new Dictionary<string, string> { ["1"] = "1" };
+        var own = new RunFileRunner().Run(file, file.Scenarios[1]);
+        own.Wal("A", null).Should().Be(plain.Wal("A", null));
+    }
+
+    [Fact]
     public void Collateral_rows_carried_in_the_file_are_distributed_as_given()
     {
         var file = File();

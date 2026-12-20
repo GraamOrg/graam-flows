@@ -174,7 +174,10 @@ dotnet run --project src/GraamFlows.Cli -- wal-tests path/to/run.json
 dotnet run --project src/GraamFlows.Cli -- run path/to/run.json --scenario "walToMaturity 25 CPY"
 ```
 
-`collateralAdjustments` are amounts the caller added to the engine's collateral rows between the
+`collateralSubgroups` (top level, or per scenario to replace it) maps each subgroup to its group,
+`{"2A": "2"}`, for a deal that pays a group by subgroup (`SUBGROUP_SPLIT`): a collateral row
+projected under subgroup `2A` is posted as a row of group `2` stating `subgroup: "2A"`, before any
+adjustment. `collateralAdjustments` are amounts the caller added to the engine's collateral rows between the
 two calls; a scenario whose caller changed the rows in any other way carries the rows themselves
 as `collateralCashflows`, and they are distributed as given. `--cpr` is refused on a scenario that
 sets a speed per asset, since those vectors were derived from the scenario's own speed.
