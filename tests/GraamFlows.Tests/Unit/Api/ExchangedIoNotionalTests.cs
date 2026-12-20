@@ -154,6 +154,31 @@ public class ExchangedIoNotionalTests
     }
 
     [Fact]
+    public void Its_notional_can_follow_an_exchange_class_declared_after_it()
+    {
+        // Freddie Mac Series 5607's IA: its notional follows Guaranteed Maturity Classes, each an
+        // exchange class of another group, settled later in the walk than IA is declared. Here AX,
+        // an exchange of all of A, comes after IB: IB still follows it, period by period.
+        var request = Request(Mx("AX"));
+        request.Deal.Tranches.Add(new TrancheDto
+        {
+            TrancheName = "AX", OriginalBalance = ABalance, TrancheType = "Exchanged", CashflowType = "PI",
+            CouponType = "Fixed", FixedCoupon = 4.5, SubordinationOrder = 11, FirstPayDate = FirstPayDate,
+            PayFrequency = 12, PayDay = FirstPayDate.Day
+        });
+        request.Deal.ExchangeShares.Add(new ExchangeShareDto
+        {
+            ExchangeTranche = "AX",
+            Shares = new List<ExShareDto> { new() { TrancheName = "A", ShareAmount = ABalance } }
+        });
+        var cf = Ok(request);
+        for (var i = 0; i < cf["A"].Count; i++)
+            cf["IB"][i].Balance.Should().BeApproximately(cf["AX"][i].Balance, 1.0,
+                $"period {i + 1}: IB's notional is 100% of AX, which is all of A");
+        cf["IB"][0].Balance.Should().BeLessThan(ABalance - 1.0, "AX paid principal in the first period");
+    }
+
+    [Fact]
     public void Without_a_stated_notional_it_is_on_the_pool_as_before()
     {
         var cf = Ok(Request(Mx(null)));
