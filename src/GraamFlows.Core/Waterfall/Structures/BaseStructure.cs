@@ -210,6 +210,16 @@ public abstract class BaseStructure : IWaterfall
                 .Where(dc => dc.DealStructure?.PayFromEnum == PayFromEnum.Notional).ToList();
             foreach (var notionalClass in notionalClasses)
             {
+                // A notional that ends ("for the first six Accrual Periods and 0% thereafter"): on
+                // the first cash-flow date on or after its end, what is left of it is paid off, so
+                // it accrues this period's interest and none after. From then on it follows nothing:
+                // the principal of the classes it followed would run it below zero.
+                if (notionalClass.DealStructure.NotionalEndDate is { } end && cashflowDate >= end)
+                {
+                    notionalClass.Pay(cashflowDate, 0, Math.Max(notionalClass.CurrentBalance(cashflowDate), 0));
+                    continue;
+                }
+
                 var notionals = new List<string>();
                 if (notionalClass.DealStructure.ExchangableTranche != null)
                     notionals.AddRange(notionalClass.DealStructure.ExchangableTranche.Split(','));
@@ -304,16 +314,6 @@ public abstract class BaseStructure : IWaterfall
                     var (unscheduled, scheduled, loss) = GroupNotional(periodCf, proportion);
                     notionalClass.Pay(cashflowDate, unscheduled, scheduled);
                     notionalClass.Writedown(cashflowDate, loss);
-                }
-
-                // A notional that ends ("for the first six Accrual Periods and 0% thereafter"): on
-                // the first cash-flow date on or after its end, what is left of it is paid off, so
-                // it accrues this period's interest and none after.
-                if (notionalClass.DealStructure.NotionalEndDate is { } end && cashflowDate >= end)
-                {
-                    var left = notionalClass.CurrentBalance(cashflowDate);
-                    if (left > 0)
-                        notionalClass.Pay(cashflowDate, 0, left);
                 }
             }
         }
