@@ -887,7 +887,12 @@ public abstract class BaseStructure : IWaterfall
         // before its first rule, every period, and the run was refused for want of an INTEREST
         // structure the steps did state. Such a group runs its rules. (ComposableStructure only: it is
         // the engine a unified waterfall's groups run on, and the one that refuses the missing structure.)
-        var funded = dynGroup.DealClasses is { Count: > 0 } || this is not ComposableStructure ||
+        // A class issued with no balance (a REMIC residual, R or RR, that the group's classes are
+        // listed with) funds nothing: an IO group holding one is still an IO group, and it stopped
+        // the group's rules as the paid-off guard stops a funded group's (GNMA 2024-046, whose
+        // group 1 holds IO classes and the residuals R12 and RR).
+        var funded = dynGroup.DealClasses?.Any(dc => dc.Tranche.OriginalBalance > 0) == true ||
+                     this is not ComposableStructure ||
                      !dynGroup.DynamicClasses.Any(dc => dc.Tranche.CashflowTypeEnum == CashflowType.InterestOnly);
         foreach (var payRule in deal.PayRules.OrderBy(pr => pr.RuleExecutionOrder))
         {
