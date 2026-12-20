@@ -110,4 +110,22 @@ public class RulesCompilationErrorTests
             .WithMessage("*DelinqTrigger*FORMULA_CONDITION*triggerFormula*",
                 because: "the message must name the trigger, its type, and the missing field");
     }
+
+    [Fact]
+    public void Build_TwoFormulasWhoseNamesReduceToTheSameName_ThrowsActionable()
+    {
+        // 'A-1' and 'A1' both become trancheCpnFormula_TESTDEAL_A1. The compiled path refused the
+        // deal (a duplicate method); silently keeping the second would run the wrong coupon.
+        ITranche Coupon(string name, string formula) => new Tranche
+        {
+            DealName = "TESTDEAL", TrancheName = name, CouponType = "Formula", CouponFormula = formula
+        };
+
+        var act = () => FormulaRegistry.Build(
+            payRules: Array.Empty<IPayRule>(),
+            triggers: Array.Empty<IDealTrigger>(),
+            tranches: new[] { Coupon("A-1", "eff_wac"), Coupon("A1", "net_wac") });
+
+        act.Should().Throw<RulesCompilationException>().WithMessage("*'A1'*same formula name*");
+    }
 }

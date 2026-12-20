@@ -67,7 +67,8 @@ public sealed class FormulaRegistry
                 throw new RulesCompilationException(
                     $"Pay rule '{rule.RuleName}' (class group '{rule.ClassGroupName}') has no formula. " +
                     "Provide a non-empty 'formula' expression for this rule.");
-            map[RulesBuilder.GetRuleName(rule)] = CompiledFormula.Parse(rule.Formula, FormulaShape.StatementBody);
+            Add(map, RulesBuilder.GetRuleName(rule), $"pay rule '{rule.RuleName}' (class group '{rule.ClassGroupName}')",
+                CompiledFormula.Parse(rule.Formula, FormulaShape.StatementBody));
         }
 
         foreach (var trigger in triggers)
@@ -82,7 +83,8 @@ public sealed class FormulaRegistry
                     "Provide a 'triggerFormula' expression, or change the trigger type.");
 
             var shape = trigger.TriggerType == "FORMULA_VOID" ? FormulaShape.StatementBody : FormulaShape.Expression;
-            map[RulesBuilder.GetTriggerName(trigger)] = CompiledFormula.Parse(trigger.TriggerFormula, shape);
+            Add(map, RulesBuilder.GetTriggerName(trigger), $"trigger '{trigger.TriggerName}'",
+                CompiledFormula.Parse(trigger.TriggerFormula, shape));
         }
 
         foreach (var tranche in tranches.Where(t => t.CouponTypeEnum == CouponType.Formula))
@@ -92,10 +94,24 @@ public sealed class FormulaRegistry
                     $"Tranche '{tranche.TrancheName}' has couponType='Formula' but couponFormula is null/empty. " +
                     "Provide a 'couponFormula' expression, or change couponType " +
                     "(e.g. 'Fixed' with a 'fixedCoupon', 'Floating' with a floater index/spread, or 'TrancheWac').");
-            map[RulesBuilder.GetTrancheCpnFormulaName(tranche)] =
-                CompiledFormula.Parse(tranche.CouponFormula, FormulaShape.Expression);
+            Add(map, RulesBuilder.GetTrancheCpnFormulaName(tranche), $"tranche '{tranche.TrancheName}'",
+                CompiledFormula.Parse(tranche.CouponFormula, FormulaShape.Expression));
         }
 
         return new FormulaRegistry(map);
+    }
+
+    /// <summary>
+    ///     Two formulas whose names reduce to the same function name (they differ only in characters
+    ///     the name drops, e.g. 'A-1' and 'A1') would otherwise overwrite each other, and the deal would
+    ///     run the wrong formula without a word. The compiled path refused such a deal (a duplicate
+    ///     method); so does this.
+    /// </summary>
+    private static void Add(Dictionary<string, CompiledFormula> map, string name, string what, CompiledFormula formula)
+    {
+        if (!map.TryAdd(name, formula))
+            throw new RulesCompilationException(
+                $"The {what} has the same formula name ('{name}') as another formula of the deal: their names " +
+                "differ only in characters a formula name drops. Rename one of them.");
     }
 }

@@ -148,4 +148,102 @@ public class FormulaInterpreterTests
         act.Should().Throw<FormulaRuntimeException>()
             .WithMessage("*Unknown identifier*");
     }
+
+    // ---- Math.<fn>: the System.Math calls a formula compiled as C# could make -----------------
+
+    [Theory]
+    [InlineData("Math.Min(3.0, 2.5)", 2.5)]
+    [InlineData("Math.Max(-1.5, 2)", 2.0)]
+    [InlineData("Math.Abs(-2.5)", 2.5)]
+    [InlineData("Math.Pow(2, 10)", 1024.0)]
+    [InlineData("Math.Round(2.5)", 2.0)]          // banker's rounding, as C#
+    [InlineData("Math.Round(1.23456, 2)", 1.23)]
+    [InlineData("Math.Floor(-1.5)", -2.0)]
+    [InlineData("Math.Ceiling(1.2)", 2.0)]
+    [InlineData("Math.Sqrt(16)", 4.0)]
+    [InlineData("Math.Min(7.0, 2) / 4", 0.5)]      // a double argument: Min(double, double)
+    public void Math_functions_match_csharp(string formula, double expected)
+    {
+        Convert.ToDouble(Eval(formula)).Should().Be(expected);
+    }
+
+    [Fact]
+    public void Math_min_of_two_ints_stays_an_int_like_csharp()
+    {
+        // C# binds Math.Min(int, int), so the division after it is an integer division.
+        Eval("Math.Min(7, 2) / 4").Should().Be(0L);
+    }
+
+    [Fact]
+    public void A_capped_per_borrower_fee_as_harmony_writes_it_evaluates()
+    {
+        // graam-harmony fee_formula.py: Math.Min(units * monthly unit fee, the monthly rate cap).
+        var v = Eval("Math.Min(500000000.0 / 750000000.00 * 129767.30, 500000000.0 * 0.0082 / 12)");
+        v.Should().Be(Math.Min(500000000.0 / 750000000.00 * 129767.30, 500000000.0 * 0.0082 / 12));
+    }
+
+    [Fact]
+    public void Math_constants_read()
+    {
+        Eval("Math.PI").Should().Be(Math.PI);
+    }
+
+    [Theory]
+    [InlineData("Math.GetType()")]
+    [InlineData("Environment.Exit(1)")]
+    [InlineData("CLASS('A').ToString()")]
+    public void Only_a_Math_function_can_be_called_through_a_dot(string formula)
+    {
+        var act = () => Eval(formula);
+        act.Should().Throw<FormulaParseException>();
+    }
+
+    // ---- a ternary is typed as C# types it -----------------------------------------------------
+
+    [Fact]
+    public void A_ternary_with_an_int_and_a_double_branch_is_a_double()
+    {
+        // C# types `c ? 1 : 0.5` as double, so the division is real: 0.5, not 0.
+        Eval("(true ? 1 : 0.5) / 2").Should().Be(0.5);
+        Eval("(false ? 1 : 0.5) / 2").Should().Be(0.25);
+    }
+
+    [Fact]
+    public void A_ternary_of_two_ints_stays_an_int()
+    {
+        Eval("(true ? 1 : 2) / 2").Should().Be(0L);
+    }
+
+    // ---- depth cap: one formula cannot overflow the stack ------------------------------------
+
+    [Fact]
+    public void Nesting_up_to_the_cap_parses()
+    {
+        var depth = FormulaParser.MaxDepth - 1;
+        Convert.ToDouble(Eval(new string('(', depth) + "1.5" + new string(')', depth))).Should().Be(1.5);
+    }
+
+    [Theory]
+    [InlineData(100_000)]
+    [InlineData(FormulaParser.MaxDepth + 1)]
+    public void Nesting_past_the_cap_is_refused(int depth)
+    {
+        var act = () => Eval(new string('(', depth) + "1" + new string(')', depth));
+        act.Should().Throw<FormulaParseException>().WithMessage("*nests deeper*");
+    }
+
+    [Fact]
+    public void A_chain_longer_than_the_cap_is_refused()
+    {
+        // Parsed in a loop, but evaluated one level per operator.
+        var act = () => Eval(string.Join(" + ", Enumerable.Repeat("1", 100_000)));
+        act.Should().Throw<FormulaParseException>().WithMessage("*nests deeper*");
+    }
+
+    [Fact]
+    public void A_long_unary_run_is_refused()
+    {
+        var act = () => Eval(new string('-', 100_000) + "1");
+        act.Should().Throw<FormulaParseException>().WithMessage("*nests deeper*");
+    }
 }

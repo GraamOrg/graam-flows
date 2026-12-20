@@ -70,6 +70,19 @@ public sealed class FormulaParser
 
     private FormulaStmt ParseStatement()
     {
+        Enter();
+        try
+        {
+            return ParseStatementCore();
+        }
+        finally
+        {
+            _depth--;
+        }
+    }
+
+    private FormulaStmt ParseStatementCore()
+    {
         if (IsKeyword("if"))
             return ParseIf();
         if (IsPunct("{"))
@@ -119,7 +132,33 @@ public sealed class FormulaParser
 
     // ---- expressions -------------------------------------------------------------------------
 
-    private FormulaExpr Expression() => Ternary();
+    /// <summary>
+    ///     The deepest nesting a formula may have. The parser and the evaluator both recurse once per
+    ///     level, so an unbounded depth would let one formula overflow the stack and kill the process
+    ///     (a StackOverflowException cannot be caught). The deepest library formula is far below it.
+    /// </summary>
+    public const int MaxDepth = 256;
+
+    private int _depth;
+
+    private void Enter()
+    {
+        if (++_depth > MaxDepth)
+            throw new FormulaParseException($"Formula nests deeper than {MaxDepth} levels.");
+    }
+
+    private FormulaExpr Expression()
+    {
+        Enter();
+        try
+        {
+            return Ternary();
+        }
+        finally
+        {
+            _depth--;
+        }
+    }
 
     private FormulaExpr Ternary()
     {
@@ -142,73 +181,145 @@ public sealed class FormulaParser
     private FormulaExpr LogicalOr()
     {
         var left = LogicalAnd();
-        while (IsOp("||"))
+        // A chain (a + b + c ...) is parsed in a loop but evaluated recursively, one level per
+        // operator, so each operator counts toward the depth cap too.
+        var chained = 0;
+        try
         {
-            Advance();
-            left = new LogicalExpr("||", left, LogicalAnd());
-        }
+            while (IsOp("||"))
+            {
+                Enter();
+                chained++;
+                Advance();
+                left = new LogicalExpr("||", left, LogicalAnd());
+            }
 
-        return left;
+            return left;
+        }
+        finally
+        {
+            _depth -= chained;
+        }
     }
 
     private FormulaExpr LogicalAnd()
     {
         var left = Equality();
-        while (IsOp("&&"))
+        // A chain (a + b + c ...) is parsed in a loop but evaluated recursively, one level per
+        // operator, so each operator counts toward the depth cap too.
+        var chained = 0;
+        try
         {
-            Advance();
-            left = new LogicalExpr("&&", left, Equality());
-        }
+            while (IsOp("&&"))
+            {
+                Enter();
+                chained++;
+                Advance();
+                left = new LogicalExpr("&&", left, Equality());
+            }
 
-        return left;
+            return left;
+        }
+        finally
+        {
+            _depth -= chained;
+        }
     }
 
     private FormulaExpr Equality()
     {
         var left = Relational();
-        while (IsOp("==") || IsOp("!="))
+        // A chain (a + b + c ...) is parsed in a loop but evaluated recursively, one level per
+        // operator, so each operator counts toward the depth cap too.
+        var chained = 0;
+        try
         {
-            var op = Advance().Text;
-            left = new BinaryExpr(op, left, Relational());
-        }
+            while (IsOp("==") || IsOp("!="))
+            {
+                Enter();
+                chained++;
+                var op = Advance().Text;
+                left = new BinaryExpr(op, left, Relational());
+            }
 
-        return left;
+            return left;
+        }
+        finally
+        {
+            _depth -= chained;
+        }
     }
 
     private FormulaExpr Relational()
     {
         var left = Additive();
-        while (IsOp("<") || IsOp("<=") || IsOp(">") || IsOp(">="))
+        // A chain (a + b + c ...) is parsed in a loop but evaluated recursively, one level per
+        // operator, so each operator counts toward the depth cap too.
+        var chained = 0;
+        try
         {
-            var op = Advance().Text;
-            left = new BinaryExpr(op, left, Additive());
-        }
+            while (IsOp("<") || IsOp("<=") || IsOp(">") || IsOp(">="))
+            {
+                Enter();
+                chained++;
+                var op = Advance().Text;
+                left = new BinaryExpr(op, left, Additive());
+            }
 
-        return left;
+            return left;
+        }
+        finally
+        {
+            _depth -= chained;
+        }
     }
 
     private FormulaExpr Additive()
     {
         var left = Multiplicative();
-        while (IsOp("+") || IsOp("-"))
+        // A chain (a + b + c ...) is parsed in a loop but evaluated recursively, one level per
+        // operator, so each operator counts toward the depth cap too.
+        var chained = 0;
+        try
         {
-            var op = Advance().Text;
-            left = new BinaryExpr(op, left, Multiplicative());
-        }
+            while (IsOp("+") || IsOp("-"))
+            {
+                Enter();
+                chained++;
+                var op = Advance().Text;
+                left = new BinaryExpr(op, left, Multiplicative());
+            }
 
-        return left;
+            return left;
+        }
+        finally
+        {
+            _depth -= chained;
+        }
     }
 
     private FormulaExpr Multiplicative()
     {
         var left = Unary();
-        while (IsOp("*") || IsOp("/") || IsOp("%"))
+        // A chain (a + b + c ...) is parsed in a loop but evaluated recursively, one level per
+        // operator, so each operator counts toward the depth cap too.
+        var chained = 0;
+        try
         {
-            var op = Advance().Text;
-            left = new BinaryExpr(op, left, Unary());
-        }
+            while (IsOp("*") || IsOp("/") || IsOp("%"))
+            {
+                Enter();
+                chained++;
+                var op = Advance().Text;
+                left = new BinaryExpr(op, left, Unary());
+            }
 
-        return left;
+            return left;
+        }
+        finally
+        {
+            _depth -= chained;
+        }
     }
 
     private FormulaExpr Unary()
@@ -216,7 +327,15 @@ public sealed class FormulaParser
         if (IsOp("-") || IsOp("!"))
         {
             var op = Advance().Text;
-            return new UnaryExpr(op, Unary());
+            Enter();
+            try
+            {
+                return new UnaryExpr(op, Unary());
+            }
+            finally
+            {
+                _depth--;
+            }
         }
 
         return Postfix();
@@ -233,7 +352,23 @@ public sealed class FormulaParser
                 if (Current.Type != TokenType.Identifier)
                     throw new FormulaParseException(
                         $"Expected a member name after '.' but found '{Current.Text}' at position {Current.Position}.");
-                expr = new MemberExpr(expr, Advance().Text);
+                var member = Advance();
+                if (IsPunct("("))
+                {
+                    // The one dotted call the formulas use: System.Math's functions, which a formula
+                    // compiled as C# could call (harmony writes Math.Min for a capped per-borrower
+                    // fee). Nothing else may be called through '.': there is no method call on a
+                    // value, so a dotted .NET call still fails here as data.
+                    if (expr is not Identifier { Name: "Math" } || !MathFunctions.IsFunction(member.Text))
+                        throw new FormulaParseException(
+                            $"'{member.Text}(...)' after '.' is not a formula function (position {member.Position}). " +
+                            $"Only {MathFunctions.Describe} can be called this way.");
+                    expr = ParseCall(MathFunctions.Prefix + member.Text);
+                }
+                else
+                {
+                    expr = new MemberExpr(expr, member.Text);
+                }
             }
             else
             {

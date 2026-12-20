@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace GraamFlows.RulesEngine.Interpreter;
 
@@ -71,9 +72,14 @@ public sealed class FormulaInterpreter
             case LogicalExpr log:
                 return EvalLogical(log);
             case TernaryExpr t:
-                return RequireBool(Eval(t.Condition), "ternary condition")
+            {
+                var taken = RequireBool(Eval(t.Condition), "ternary condition")
                     ? Eval(t.WhenTrue)
                     : Eval(t.WhenFalse);
+                // C# types `c ? 1 : 0.5` as double, so the int branch comes back 1.0, not 1: a later
+                // `/ 2` is then 0.5, not the integer division's 0.
+                return taken is long l && TernaryIsReal(t) ? (double)l : taken;
+            }
             case CallExpr c:
                 return EvalCall(c);
             case MemberExpr m:
@@ -88,6 +94,8 @@ public sealed class FormulaInterpreter
         var args = new object?[c.Args.Count];
         for (var i = 0; i < args.Length; i++)
             args[i] = Eval(c.Args[i]);
+        if (MathFunctions.IsCall(c.Name))
+            return MathFunctions.Invoke(c.Name, args);
         return RulesHostDispatch.Invoke(_host, c.Name, args);
     }
 
@@ -210,6 +218,10 @@ public sealed class FormulaInterpreter
 
     private object? EvalMember(MemberExpr m)
     {
+        if (m.Target is Identifier { Name: "Math" })
+            return MathFunctions.TryConstant(m.Name, out var constant)
+                ? constant
+                : throw new FormulaRuntimeException($"'Math.{m.Name}' is not a Math constant (Math.PI, Math.E).");
         var target = Eval(m.Target);
         if (target == null)
             throw new FormulaRuntimeException($"Cannot read member '{m.Name}' of a null value.");
@@ -224,6 +236,74 @@ public sealed class FormulaInterpreter
             return Normalize(field.GetValue(target));
         throw new FormulaRuntimeException($"'{type.Name}' has no member '{m.Name}'.");
     }
+
+    // ---- C#'s static type of a ternary ------------------------------------------------------
+
+    private enum Kind
+    {
+        Unknown,
+        Integral,
+        Real,
+        Other
+    }
+
+    private static readonly ConditionalWeakTable<TernaryExpr, StrongBox<bool>> TernaryReal = new();
+
+    /// <summary>True when C# would type the ternary as double: one branch is double, the other int.</summary>
+    private static bool TernaryIsReal(TernaryExpr t) =>
+        TernaryReal.GetValue(t, x => new StrongBox<bool>(
+            KindOf(x.WhenTrue) == Kind.Real || KindOf(x.WhenFalse) == Kind.Real)).Value;
+
+    private static Kind KindOf(FormulaExpr e) =>
+        e switch
+        {
+            NumberLiteral n => n.IsIntegral ? Kind.Integral : Kind.Real,
+            Identifier id => KindOfType(MemberType(id.Name)),
+            UnaryExpr { Op: "-" } u => KindOf(u.Operand),
+            BinaryExpr { Op: "+" or "-" or "*" or "/" or "%" } b => Promote(KindOf(b.Left), KindOf(b.Right)),
+            TernaryExpr t => Promote(KindOf(t.WhenTrue), KindOf(t.WhenFalse)),
+            CallExpr c when MathFunctions.IsCall(c.Name) => c.Name switch
+            {
+                "Math.Min" or "Math.Max" or "Math.Abs" => c.Args.Select(KindOf).Aggregate(Kind.Integral, Promote),
+                "Math.Sign" => Kind.Integral,
+                _ => Kind.Real
+            },
+            CallExpr c => CallKind(c.Name),
+            MemberExpr { Target: Identifier { Name: "Math" } } => Kind.Real,
+            StringLiteral or BoolLiteral or NullLiteral or LogicalExpr or UnaryExpr or BinaryExpr => Kind.Other,
+            _ => Kind.Unknown
+        };
+
+    // Integral with integral stays integral; any double makes it double; anything else is unknown.
+    private static Kind Promote(Kind a, Kind b) =>
+        a == Kind.Real || b == Kind.Real ? Kind.Real
+        : a == Kind.Integral && b == Kind.Integral ? Kind.Integral
+        : Kind.Unknown;
+
+    private static Type? MemberType(string name)
+    {
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        return typeof(RulesHost).GetProperty(name, flags)?.PropertyType
+               ?? typeof(RulesHost).GetField(name, flags)?.FieldType;
+    }
+
+    private static Kind CallKind(string name)
+    {
+        var kinds = typeof(RulesHost)
+            .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+            .Where(m => m.Name == name && m.DeclaringType == typeof(RulesHost))
+            .Select(m => KindOfType(m.ReturnType))
+            .Distinct()
+            .ToList();
+        return kinds.Count == 1 ? kinds[0] : Kind.Unknown;
+    }
+
+    private static Kind KindOfType(Type? t) =>
+        t == null ? Kind.Unknown
+        : t == typeof(int) || t == typeof(long) || t == typeof(short) || t == typeof(byte) || t == typeof(sbyte)
+          || t == typeof(uint) ? Kind.Integral
+        : t == typeof(double) || t == typeof(float) || t == typeof(decimal) ? Kind.Real
+        : Kind.Other;
 
     // Normalises a boxed CLR value to the interpreter's numeric model: integral types → long,
     // floating types → double; bool/string/reference values pass through.
