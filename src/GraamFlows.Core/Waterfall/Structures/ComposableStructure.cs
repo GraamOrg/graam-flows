@@ -723,11 +723,43 @@ public class ComposableStructure : BaseStructure
     }
 
     /// <summary>
+    ///     A note paid outside the overcollateralization is paid by EXCESS_TURBO alone, against an OC
+    ///     target. Without one, or named in a step that pays the notes, it would be paid nothing or
+    ///     paid twice, so the deal is refused.
+    /// </summary>
+    private static void ValidateOutsideOvercollateralization(IDeal deal, DynamicGroup dynGroup,
+        List<string> executionOrder)
+    {
+        var outside = dynGroup.OutsideOvercollateralizationClasses;
+        if (outside.Count == 0)
+            return;
+        var names = string.Join(", ", outside.Select(dc => dc.Tranche.TrancheName));
+        if (deal.OcTargetConfig == null || deal.ExcessTurboToPool ||
+            !executionOrder.Any(s => string.Equals(s, "EXCESS_TURBO", StringComparison.OrdinalIgnoreCase)))
+            throw new DealModelingException(deal.DealName,
+                $"{names} {(outside.Count == 1 ? "is" : "are")} paid outside the overcollateralization, " +
+                "out of what is left after the notes reach their OC target, and the deal has no EXCESS_TURBO " +
+                "step with an OC target to pay them. Add one, or take outsideOvercollateralization off.");
+        var paying = new[] { dynGroup.InterestPayable, dynGroup.ScheduledPayable, dynGroup.TurboPayable }
+            .Where(p => p != null)
+            .SelectMany(p => OrderedLeaves(p!).OfType<DynamicClass>())
+            .ToHashSet();
+        var named = outside.Where(paying.Contains).Select(dc => dc.Tranche.TrancheName).ToList();
+        if (named.Count > 0)
+            throw new DealModelingException(deal.DealName,
+                $"{string.Join(", ", named)} {(named.Count == 1 ? "is" : "are")} paid outside the " +
+                "overcollateralization, and EXCESS_TURBO pays its interest and principal, but a step that " +
+                "pays the notes names it too, so it would be paid twice. Take it out of the INTEREST, " +
+                "PRINCIPAL and EXCESS_TURBO structures.");
+    }
+
+    /// <summary>
     ///     Validates that all required payable structures are set.
     /// </summary>
     private void ValidateRequiredPayables(IDeal deal, DynamicGroup dynGroup, List<string> executionOrder)
     {
         ValidateAccrualClasses(deal, dynGroup, executionOrder);
+        ValidateOutsideOvercollateralization(deal, dynGroup, executionOrder);
 
         if (dynGroup.InterestPayable == null)
             throw new DealModelingException(deal.DealName,
@@ -1921,7 +1953,8 @@ public class ComposableStructure : BaseStructure
                     if (deal.ExcessTurboToPool)
                         RefuseUnpaidPrincipal(deal, dynGroup, "EXCESS_TURBO with a target of zero",
                             adjPeriodCf.CashflowDate, availableSchedPrin, availablePrepayPrin, availableRecovPrin);
-                    availableInterest = PayExcessTurboStep(deal, dynGroup, adjPeriodCf, availableInterest);
+                    availableInterest = PayExcessTurboStep(deal, dynGroup, adjPeriodCf, availableInterest,
+                        rateProvider, allTranches);
                     break;
 
                 case "EXCESS":
@@ -3529,7 +3562,7 @@ public class ComposableStructure : BaseStructure
     }
 
     private double PayExcessTurboStep(IDeal deal, DynamicGroup dynGroup, PeriodCashflows periodCf,
-        double availableInterest)
+        double availableInterest, IRateProvider rateProvider, List<DynamicTranche> allTranches)
     {
         if (deal.ExcessTurboToPool)
             return PayExcessTurboToPool(deal, dynGroup, periodCf, availableInterest);
@@ -3538,6 +3571,10 @@ public class ComposableStructure : BaseStructure
         var ocConfig = deal.OcTargetConfig;
         if (ocConfig == null)
             return availableInterest; // No OC target configured
+
+        if (dynGroup.OutsideOvercollateralizationClasses.Count > 0)
+            return PayExcessTurboWithOutsideNotes(dynGroup, periodCf, availableInterest, ocConfig,
+                rateProvider, allTranches);
 
         // Get pool and note balances
         var poolBalance = dynGroup.GetVariable("collat_balance");
@@ -3575,6 +3612,76 @@ public class ComposableStructure : BaseStructure
                         () => { }));
             }
         }
+
+        return availableInterest;
+    }
+
+    /// <summary>
+    ///     EXCESS_TURBO on a deal with notes paid outside the overcollateralization (Exeter's Class
+    ///     N). Exeter pays, after the notes' interest, the Principal Payment Amount (what brings the
+    ///     notes the OC is measured on down to the pool less the target), then Class N's interest,
+    ///     then its principal, then the certificateholders, all out of one pot of Available Funds.
+    ///     Here the principal steps have paid the notes, and the principal above what the target
+    ///     needs was held back as the OC release; so this step:
+    ///     <list type="number">
+    ///         <item>turbo-pays the notes from the interest left while the OC is below target, as the
+    ///         step does on any deal (no release is held back then);</item>
+    ///         <item>pays each outside note, most senior first, its interest due (with any shortfall
+    ///         carried) and then, note by note, its principal, out of the interest left and the
+    ///         principal held back for the release, interest first for interest and release first for
+    ///         principal;</item>
+    ///         <item>pays what is left of the release to the release structure (the certificate), as
+    ///         the step does on any deal. The interest left goes on to EXCESS_RELEASE.</item>
+    ///     </list>
+    ///     A note paid nothing still accrues its coupon as a shortfall.
+    /// </summary>
+    private double PayExcessTurboWithOutsideNotes(DynamicGroup dynGroup, PeriodCashflows periodCf,
+        double availableInterest, OcTargetConfig ocConfig, IRateProvider rateProvider,
+        List<DynamicTranche> allTranches)
+    {
+        var date = periodCf.CashflowDate;
+        var poolBalance = dynGroup.GetVariable("collat_balance");
+        var ocBase = OcBase(dynGroup, poolBalance);
+        var currentOc = ocBase - dynGroup.Balance();
+        var targetOc = ocConfig.CalculateTargetOc(poolBalance, ocBase);
+        var release = Math.Max(dynGroup.GetVariable("oc_release_amount"), 0);
+
+        if (release <= 0 && currentOc < targetOc && availableInterest > 0)
+        {
+            var turboAmount = Math.Min(availableInterest, targetOc - currentOc);
+            var turboPayable = dynGroup.TurboPayable ?? dynGroup.ScheduledPayable;
+            if (turboAmount > 0 && turboPayable != null)
+                availableInterest -= Spend(turboPayable.PaySp(null, date, turboAmount, () => { }));
+        }
+
+        var releaseUsed = 0.0;
+        double Pot() => Math.Max(availableInterest, 0) + (release - releaseUsed);
+
+        // Each outside note's interest, from the interest left first.
+        foreach (var cls in dynGroup.OutsideOvercollateralizationClasses)
+        {
+            var paid = cls.PayInterest(null, date, Pot(), rateProvider, allTranches);
+            var fromInterest = Math.Min(paid, Math.Max(availableInterest, 0));
+            availableInterest -= fromInterest;
+            releaseUsed += paid - fromInterest;
+        }
+
+        // Then each one's principal, from the released principal first.
+        foreach (var cls in dynGroup.OutsideOvercollateralizationClasses)
+        {
+            var amount = Math.Min(Pot(), cls.Balance);
+            if (amount <= 0.005)
+                continue;
+            var paid = Spend(cls.PaySp(null, date, amount, () => { }));
+            var fromRelease = Math.Min(paid, release - releaseUsed);
+            releaseUsed += fromRelease;
+            availableInterest -= paid - fromRelease;
+        }
+
+        _ocReleasePaid += releaseUsed;
+        var releaseLeft = release - releaseUsed;
+        if (releaseLeft > 0.005 && dynGroup.ReleasePayable != null)
+            _ocReleasePaid += Spend(dynGroup.ReleasePayable.PaySp(null, date, releaseLeft, () => { }));
 
         return availableInterest;
     }

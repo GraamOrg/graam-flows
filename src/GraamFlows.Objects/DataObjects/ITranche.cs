@@ -68,6 +68,14 @@ public interface ITranche
     ///     every other class.
     /// </summary>
     DateTime? GuaranteedMaturityDate => null;
+
+    /// <summary>
+    ///     A note paid outside the overcollateralization (Exeter's Class N): it is not one of the
+    ///     notes the overcollateralization is measured against, and it is paid only from what is left
+    ///     after the notes the target is measured against are paid to it, its interest and then its
+    ///     principal, ahead of the certificate.
+    /// </summary>
+    bool OutsideOvercollateralization => false;
     string Description { get; }
     int InterestPriority { get; }
     ReserveAccountConfig? ReserveConfig { get; }

@@ -100,6 +100,13 @@ public class DynamicGroup : IDealVariableProvider, IPayablesHost
     /// </summary>
     public IList<DynamicClass>? DealClasses { get; private set; }
 
+    /// <summary>
+    ///     The notes paid outside the overcollateralization
+    ///     (<see cref="ITranche.OutsideOvercollateralization" />), most senior first. Not in
+    ///     <see cref="DealClasses" />, so not in <see cref="Balance" />. Empty on every other deal.
+    /// </summary>
+    public IList<DynamicClass> OutsideOvercollateralizationClasses { get; private set; } = new List<DynamicClass>();
+
 
     /// <summary>
     ///     returns the classes which represent expenses
@@ -310,8 +317,15 @@ public class DynamicGroup : IDealVariableProvider, IPayablesHost
             // wrong, and even that active catch-all is deferred for now.
             dc.Tranche.CouponTypeEnum != CouponType.Residual &&
             dc.Tranche.CashflowTypeEnum != CashflowType.Expense &&
-            dc.Tranche.CashflowTypeEnum != CashflowType.InterestOnly).ToList();
+            dc.Tranche.CashflowTypeEnum != CashflowType.InterestOnly &&
+            // A note paid outside the overcollateralization (Exeter's Class N) is not one of the
+            // notes the pool stands against: the OC is measured on the notes without it.
+            !dc.Tranche.OutsideOvercollateralization).ToList();
         DealClasses = classes;
+        OutsideOvercollateralizationClasses = DynamicClasses
+            .Where(dc => dc.Tranche.OutsideOvercollateralization)
+            .OrderBy(dc => dc.DealStructure?.SubordinationOrder ?? 0)
+            .ToList();
 
         FundsAccount = (DynamicFundsAccount)_classByName.Values.SingleOrDefault(dc =>
             dc.Tranche.TrancheTypeEnum == TrancheTypeEnum.CapFundsReserve ||
