@@ -1,0 +1,168 @@
+name: Publish engine image
+
+# Every push to main builds the engine image for linux/amd64 and linux/arm64 and pushes ONE tag,
+# rusted26/graam-flows:<YYYY.MM.DD>-<shortsha> (the build day in UTC and the commit, the same
+# shape the hand build made, e.g. 2026.12.13-d38d96d). It never moves `latest`: nothing deploys
+# from this workflow, and a pipeline or library only picks a build up when its pin is bumped.
+#
+# Each architecture builds on its own native runner (QEMU emulation of the .NET SDK is slow and
+# flaky); the two digests are then joined into one multi-arch tag. After the tag is pushed, the
+# commit gets a `build/flows/<version>-<YYYYMMDD-HHMMSS>` git tag, as the hand build did.
+#
+# Secrets (Settings > Secrets and variables > Actions, repository or organization):
+#   DOCKER_USERNAME  the Docker Hub account that may push to rusted26/graam-flows
+#   DOCKER_PASSWORD  a Docker Hub personal access token of that account, "Read & Write" scope
+# Until both are set, the run fails at its first step and says which is missing.
+#
+# Run it by hand (Actions > Publish engine image > Run workflow) to publish the current main again.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "samples/**", "LICENSE", ".gitignore", "*.png"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-image-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: rusted26/graam-flows
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      stamp: ${{ steps.v.outputs.stamp }}
+    steps:
+      - name: Check the Docker Hub secrets
+        env:
+          HAS_USER: ${{ secrets.DOCKER_USERNAME != '' }}
+          HAS_TOKEN: ${{ secrets.DOCKER_PASSWORD != '' }}
+        run: |
+          missing=""
+          [ "$HAS_USER" = "true" ] || missing="$missing DOCKER_USERNAME"
+          [ "$HAS_TOKEN" = "true" ] || missing="$missing DOCKER_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error title=Docker Hub secrets missing::Set${missing} to publish ${IMAGE}."
+            exit 1
+          fi
+
+      - name: Compute the image tag
+        id: v
+        run: |
+          short="${GITHUB_SHA:0:7}"
+          echo "version=$(date -u +%Y.%m.%d)-${short}" >> "$GITHUB_OUTPUT"
+          echo "stamp=$(date -u +%Y%m%d-%H%M%S)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.platform }}
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          # No tag here: the image is pushed by digest and tagged once both architectures exist.
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.version.outputs.version }}
+          cache-from: type=gha,scope=${{ matrix.platform }}
+          cache-to: type=gha,scope=${{ matrix.platform }},mode=max
+
+      - name: Keep the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.runner }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Tag ${{ needs.version.outputs.version }}
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the build/flows git tag
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: /tmp/digests
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Join the architectures under the dated tag
+        working-directory: /tmp/digests
+        env:
+          TAG: ${{ env.IMAGE }}:${{ needs.version.outputs.version }}
+        run: |
+          # A published tag is never overwritten: a re-run of the same commit on the same day
+          # leaves it as it is.
+          if docker buildx imagetools inspect "$TAG" >/dev/null 2>&1; then
+            echo "$TAG already exists; leaving it as it is."
+            exit 0
+          fi
+          docker buildx imagetools create -t "$TAG" $(printf "${IMAGE}@sha256:%s " *)
+          docker buildx imagetools inspect "$TAG"
+
+      - uses: actions/checkout@v4
+
+      - name: Tag the commit
+        env:
+          TAG: build/flows/${{ needs.version.outputs.version }}-${{ needs.version.outputs.stamp }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Engine image ${IMAGE}:${VERSION}" "$GITHUB_SHA"
+          git push origin "$TAG"
+
+      - name: Summary
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          {
+            echo "### Published \`${IMAGE}:${VERSION}\`"
+            echo
+            echo "linux/amd64 + linux/arm64, from ${GITHUB_SHA}. \`latest\` was not moved."
+          } >> "$GITHUB_STEP_SUMMARY"
