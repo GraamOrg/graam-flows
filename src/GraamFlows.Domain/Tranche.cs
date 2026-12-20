@@ -81,6 +81,9 @@ public class Tranche : ITranche
     /// <inheritdoc cref="ITranche.GuaranteedMaturityDate" />
     public DateTime? GuaranteedMaturityDate { get; set; }
 
+    /// <inheritdoc cref="ITranche.OutsideOvercollateralization" />
+    public bool OutsideOvercollateralization { get; set; }
+
     [Database("Description")] public string Description { get; set; }
 
     [Database("Interest_Priority")] public int InterestPriority { get; set; }

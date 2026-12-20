@@ -568,6 +568,20 @@ public class TrancheDto
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? GuaranteedMaturityDate { get; set; }
 
+    /// <summary>
+    ///     A note paid outside the overcollateralization: Exeter's Class N, whose "Note Balance
+    ///     (excluding Class N)" is what the Overcollateralization Amount is measured against, and
+    ///     which is paid its interest and then its principal only after the Principal Payment Amount,
+    ///     from what is left. Such a class is not counted in the note balance the OC target, the OC
+    ///     release, the certificate's balance or a write-down to the pool reads, and it is not named
+    ///     in the INTEREST or PRINCIPAL steps: the EXCESS_TURBO step pays it, after the turbo or out
+    ///     of the OC release, ahead of the release to the certificate, from the interest left and the
+    ///     released principal. It needs an EXCESS_TURBO step with an OC target. Optional: absent,
+    ///     nothing changes.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? OutsideOvercollateralization { get; set; }
+
     public int SubordinationOrder { get; set; } // 0 = most senior
     public string GroupNum { get; set; } = "0";
     public int InterestPriority { get; set; } = 0;

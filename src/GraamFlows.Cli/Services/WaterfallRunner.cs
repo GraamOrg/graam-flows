@@ -219,6 +219,7 @@ public class WaterfallRunner
                 CouponFormula = trancheDto.CouponFormula,
                 StatedCoupon = trancheDto.StatedCoupon == true,
                 GuaranteedMaturityDate = trancheDto.GuaranteedMaturityDate,
+                OutsideOvercollateralization = trancheDto.OutsideOvercollateralization == true,
                 Deal = deal,
                 ReserveConfig = trancheDto.ReserveConfig?.ToConfig(dto.BalanceAtIssuance)
             };
