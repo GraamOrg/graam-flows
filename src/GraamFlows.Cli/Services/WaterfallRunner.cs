@@ -497,8 +497,7 @@ public class WaterfallRunner
             }
 
         deal.BalanceAtIssuance = dto.BalanceAtIssuance ?? deal.Tranches.Sum(t => t.OriginalBalance);
-        deal.RuleAssembly = RulesBuilder.CompileRules(deal);
-
+        // Formulas are interpreted against a plain RulesHost instance; nothing is compiled.
         return deal;
     }
 

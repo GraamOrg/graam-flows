@@ -10,6 +10,16 @@ namespace GraamFlows.Api.Transformers;
 public static class WaterfallBuilder
 {
     /// <summary>
+    ///     Emits a name as a single-quoted DSL string literal with any embedded quote escaped
+    ///     (<c>'</c> → <c>''</c>). Tranche, trigger and variable names reach the interpreter as this
+    ///     bound string argument, so a name can never break out of the literal and alter the formula's
+    ///     structure — the quote-injection vector is eliminated at the source rather than relying on
+    ///     the parser to reject the malformed result. For every legitimate (quote-free) name this is
+    ///     exactly <c>'name'</c>, unchanged from before.
+    /// </summary>
+    private static string Q(string? name) => "'" + (name ?? string.Empty).Replace("'", "''") + "'";
+
+    /// <summary>
     ///     Generates PayRule DTOs from a structured waterfall definition
     /// </summary>
     public static List<PayRuleDto> BuildPayRules(WaterfallStructureDto waterfall, string groupName = "GROUP_1")
@@ -108,7 +118,7 @@ public static class WaterfallBuilder
             {
                 RuleName = $"{prefix}PrinPass",
                 ClassGroupName = groupName,
-                Formula = $"if (PASSED('{triggerNames}')) {setStructFunc}({passedDsl})",
+                Formula = $"if (PASSED({Q(triggerNames)})) {setStructFunc}({passedDsl})",
                 Priority = priority++
             });
 
@@ -117,7 +127,7 @@ public static class WaterfallBuilder
             {
                 RuleName = $"{prefix}PrinFail",
                 ClassGroupName = groupName,
-                Formula = $"if (FAILED('{triggerNames}')) {setStructFunc}({failedDsl})",
+                Formula = $"if (FAILED({Q(triggerNames)})) {setStructFunc}({failedDsl})",
                 Priority = priority++
             });
         }
@@ -183,7 +193,7 @@ public static class WaterfallBuilder
             children.AddRange(structure.Children.Select(BuildStructureDsl));
         else if (structure.Tranches != null)
             // Shorthand: list of tranches becomes SINGLE for each
-            children.AddRange(structure.Tranches.Select(t => $"SINGLE('{t}')"));
+            children.AddRange(structure.Tranches.Select(t => $"SINGLE({Q(t)})"));
 
         return $"SEQ({string.Join(", ", children)})";
     }
@@ -193,8 +203,11 @@ public static class WaterfallBuilder
         // Check for shorthand tranches list
         if (structure.Tranches != null && structure.Tranches.Count > 0)
         {
-            var trancheList = string.Join("','", structure.Tranches);
-            return $"PRORATA('{trancheList}')";
+            // One escaped quoted string per tranche, matching PRORATA('A1','A2','A3'): each name is
+            // a separate bound string argument (preserving the original overload and exact format),
+            // escaped as data.
+            var trancheList = string.Join(",", structure.Tranches.Select(Q));
+            return $"PRORATA({trancheList})";
         }
 
         // Full children structure
@@ -246,14 +259,14 @@ public static class WaterfallBuilder
     private static string BuildSingleDsl(PayableStructureDto structure)
     {
         var tranche = structure.Tranche ?? structure.Tranches?.FirstOrDefault() ?? "";
-        return $"SINGLE('{tranche}')";
+        return $"SINGLE({Q(tranche)})";
     }
 
     private static string BuildShiftiDsl(PayableStructureDto structure)
     {
         string shiftParam;
         if (!string.IsNullOrEmpty(structure.ShiftVariable))
-            shiftParam = $"'{structure.ShiftVariable}'";
+            shiftParam = Q(structure.ShiftVariable);
         else
             shiftParam = structure.ShiftPercent?.ToString("0.####") ?? "0";
 
@@ -269,7 +282,7 @@ public static class WaterfallBuilder
     private static string BuildAccreteDsl(PayableStructureDto structure)
     {
         var tranche = structure.Tranche ?? structure.Tranches?.FirstOrDefault() ?? "";
-        return $"ACCRETE('{tranche}')";
+        return $"ACCRETE({Q(tranche)})";
     }
 
     /// <summary>
@@ -282,7 +295,7 @@ public static class WaterfallBuilder
             throw new ArgumentException("TARGET structure requires targetVariable");
         var primary = structure.Primary != null ? BuildStructureDsl(structure.Primary) : "SINGLE('')";
         var cap = structure.Cap != null ? BuildStructureDsl(structure.Cap) : "SINGLE('')";
-        return $"TARGET('{structure.TargetVariable}', {primary}, {cap})";
+        return $"TARGET({Q(structure.TargetVariable)}, {primary}, {cap})";
     }
 
     /// <summary>
@@ -292,7 +305,7 @@ public static class WaterfallBuilder
     {
         string capParam;
         if (!string.IsNullOrEmpty(structure.CapVariable))
-            capParam = $"'{structure.CapVariable}'";
+            capParam = Q(structure.CapVariable);
         else
             capParam = structure.CapPercent?.ToString("0.####") ?? "0";
 
@@ -309,7 +322,7 @@ public static class WaterfallBuilder
     {
         string fixedParam;
         if (!string.IsNullOrEmpty(structure.FixedVariable))
-            fixedParam = $"'{structure.FixedVariable}'";
+            fixedParam = Q(structure.FixedVariable);
         else
             fixedParam = structure.FixedAmount?.ToString("0.####") ?? "0";
 
@@ -343,7 +356,7 @@ public static class WaterfallBuilder
                 "A SPAC structure requires a scheduleVariable (the balance its leg is paid down to and held at).");
         if (structure.Children is not { Count: 1 })
             throw new ArgumentException("A SPAC structure holds one payable: state it as its only child.");
-        return $"SPAC('{structure.ScheduleVariable}', {BuildStructureDsl(structure.Children[0])})";
+        return $"SPAC({Q(structure.ScheduleVariable)}, {BuildStructureDsl(structure.Children[0])})";
     }
 
     /// <summary>
@@ -360,6 +373,6 @@ public static class WaterfallBuilder
 
         var senior = BuildStructureDsl(structure.Senior);
         var support = BuildStructureDsl(structure.Support);
-        return $"PAC('{structure.ScheduleVariable}', {senior}, {support})";
+        return $"PAC({Q(structure.ScheduleVariable)}, {senior}, {support})";
     }
 }
