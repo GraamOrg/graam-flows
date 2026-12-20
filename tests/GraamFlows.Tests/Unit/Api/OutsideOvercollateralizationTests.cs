@@ -135,8 +135,13 @@ public class OutsideOvercollateralizationTests
         with.TrancheCashflows["CERTIFICATE"].Select(cf => cf.Balance)
             .Should().Equal(without.TrancheCashflows["CERTIFICATE"].Select(cf => cf.Balance));
         foreach (var cls in new[] { "A", "B" })
+        {
             with.TrancheCashflows[cls].Select(cf => cf.Interest)
                 .Should().Equal(without.TrancheCashflows[cls].Select(cf => cf.Interest));
+            with.TrancheCashflows[cls].Select(cf => (cf.CreditSupport, cf.BeginCreditSupport))
+                .Should().Equal(without.TrancheCashflows[cls].Select(cf => (cf.CreditSupport, cf.BeginCreditSupport)),
+                    "a note paid from what the target leaves is no class's subordination");
+        }
     }
 
     [Fact]

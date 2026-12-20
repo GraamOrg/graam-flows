@@ -397,8 +397,11 @@ public class DynamicGroup : IDealVariableProvider, IPayablesHost
             // for the same reason; this set was never brought along, and one pool-sized
             // notional inflated every senior class's subordinate balance and credit support
             // (#92).
+            // A note paid outside the overcollateralization stands under no class: it is paid from
+            // what the target leaves, so it is no one's subordination.
             subClassList = DynamicClasses.Where(d => !d.Tranche.IsPseudo &&
                                                      d.Tranche.CashflowTypeEnum != CashflowType.InterestOnly &&
+                                                     !d.Tranche.OutsideOvercollateralization &&
                                                      d.DealStructure != null &&
                                                      d.DealStructure.SubordinationOrder >
                                                      dealStructure.SubordinationOrder &&
@@ -420,6 +423,7 @@ public class DynamicGroup : IDealVariableProvider, IPayablesHost
         return DynamicClasses.Where(d =>
             !d.Tranche.IsPseudo &&
             d.Tranche.CashflowTypeEnum != CashflowType.InterestOnly &&
+            !d.Tranche.OutsideOvercollateralization &&
             d.DealStructure != null &&
             !d.IsExchangable() &&
             d.DealStructure.SubordinationOrder > subOrder &&
