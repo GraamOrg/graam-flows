@@ -305,6 +305,16 @@ public abstract class BaseStructure : IWaterfall
                     notionalClass.Pay(cashflowDate, unscheduled, scheduled);
                     notionalClass.Writedown(cashflowDate, loss);
                 }
+
+                // A notional that ends ("for the first six Accrual Periods and 0% thereafter"): on
+                // the first cash-flow date on or after its end, what is left of it is paid off, so
+                // it accrues this period's interest and none after.
+                if (notionalClass.DealStructure.NotionalEndDate is { } end && cashflowDate >= end)
+                {
+                    var left = notionalClass.CurrentBalance(cashflowDate);
+                    if (left > 0)
+                        notionalClass.Pay(cashflowDate, 0, left);
+                }
             }
         }
     }

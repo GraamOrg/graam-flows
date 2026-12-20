@@ -510,6 +510,15 @@ public class TrancheDto
     public Dictionary<string, double>? NotionalWeights { get; set; }
 
     /// <summary>
+    ///     A notional that ends: "62.5% of KC for the first six Accrual Periods and 0% thereafter"
+    ///     (GNMA 2010-029's IK). The notional is paid off, whole, at the first cash-flow date on or after
+    ///     this date, so it accrues interest through the period that date pays and none after. The
+    ///     caller dates it between the last period's Distribution Date and the one before. Null: the
+    ///     notional runs for the life of the classes it follows, as before.
+    /// </summary>
+    public DateTime? NotionalEndDate { get; set; }
+
+    /// <summary>
     ///     How the class is paid, in the engine's own terms: "Sequential" (on its own balance),
     ///     "Notional" (on a notional that follows the classes or collateral groups named in
     ///     <see cref="NotionalReference" />, comma-separated, e.g. "A1,A2" or "GROUP_1"),
@@ -633,6 +642,9 @@ public class DealStructureDto
 
     /// <summary>The share of each reference a notional follows (<see cref="TrancheDto.NotionalWeights" />).</summary>
     public Dictionary<string, double>? NotionalWeights { get; set; }
+
+    /// <summary>When a notional ends (<see cref="TrancheDto.NotionalEndDate" />).</summary>
+    public DateTime? NotionalEndDate { get; set; }
 
     /// <summary>
     ///     An interest-only EXCHANGE class's notional, when the document states it apart from its

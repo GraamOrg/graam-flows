@@ -92,7 +92,9 @@ public static class UnifiedWaterfallBuilder
                 GroupNum = groupNum,
                 ExchangableTranche = exchangableTranche,
                 NotionalWeights = weights,
-                NotionalReference = exchangeNotional
+                NotionalReference = exchangeNotional,
+                // Only a notional class's notional ends (PayNotionalClasses).
+                NotionalEndDate = payFrom == "Notional" ? t.NotionalEndDate : null
             };
         }).ToList();
     }
