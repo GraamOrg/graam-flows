@@ -631,6 +631,17 @@ public abstract class BaseStructure : IWaterfall
                 foreach (var (tran, _) in components)
                     if (byTrancheName.TryGetValue(tran.Tranche.TrancheName, out var dep) && dep != dc)
                         Visit(dep);
+            // The exchange classes its stated notional follows are settled before it too: an
+            // interest-only MX class of several groups' IOs whose notional "reduces proportionately
+            // with" those groups' Guaranteed Maturity Classes (Freddie Mac Series 5607's IA), each
+            // itself an exchange class of a later group. Settled first in the walk, it would read
+            // their cashflows before they carry this period's and leave them out.
+            var stated = dc.DealStructure?.NotionalReference;
+            if (!string.IsNullOrWhiteSpace(stated))
+                foreach (var name in stated.Split(',',
+                             StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                    if (byTrancheName.TryGetValue(name, out var dep) && dep != dc)
+                        Visit(dep);
 
             state[dc] = 2;
             ordered.Add(dc);
