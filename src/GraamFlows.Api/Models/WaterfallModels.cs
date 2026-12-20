@@ -551,6 +551,23 @@ public class TrancheDto
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public bool? StatedCoupon { get; set; }
 
+    /// <summary>
+    ///     A Guaranteed Maturity Class's guaranteed maturity date (Freddie Mac's "GMC Mandatory
+    ///     Redemption", Fannie Mae's "Guaranteed Maturity Date"). The class is an exchange class
+    ///     (<c>payFrom: "Exchange"</c>) paid what its underlying class is paid ("principal payments
+    ///     allocated to GX ... will be distributed to GB, while outstanding"); on the Payment Date in
+    ///     this date's month, after that Payment Date's principal, the guarantor pays the class's
+    ///     remaining balance and it retires. The underlying class goes on paying, and a notional or
+    ///     exchange class that follows the redeemed class ends with it.
+    ///
+    ///     The redemption is reported as unscheduled principal, as a call's payoff is, and the class
+    ///     earns that Payment Date's interest on its balance before it. Optional: absent, nothing
+    ///     changes. Stated on a class the waterfall pays (not an exchange class) it is refused: the
+    ///     guarantor's payment does not come out of the trust's cash.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? GuaranteedMaturityDate { get; set; }
+
     public int SubordinationOrder { get; set; } // 0 = most senior
     public string GroupNum { get; set; } = "0";
     public int InterestPriority { get; set; } = 0;

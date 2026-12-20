@@ -59,6 +59,15 @@ public interface ITranche
     ///     so splits its components' interest by it, as one with a Fixed or Floating coupon does.
     /// </summary>
     bool StatedCoupon => false;
+
+    /// <summary>
+    ///     A Guaranteed Maturity Class's guaranteed maturity: the Payment Date in this month (or the
+    ///     first after it) on which the class's remaining balance, after that Payment Date's principal,
+    ///     is paid in full by the guarantor, and the class retires. Its components (the underlying
+    ///     class it is paid from) go on paying; only this class, and what follows it, ends. Null for
+    ///     every other class.
+    /// </summary>
+    DateTime? GuaranteedMaturityDate => null;
     string Description { get; }
     int InterestPriority { get; }
     ReserveAccountConfig? ReserveConfig { get; }
