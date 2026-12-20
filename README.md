@@ -486,6 +486,8 @@ Two fields on a group cover a group that is not paid solely from its own collate
 
 A loan-specific group (a note held outside the pool, paying only its own classes, an interest-only class with the classes it is notional to, a vertical interest pro rata beside them) needs neither: it is a group's steps over its own classes.
 
+A group whose classes are paid from each of its subgroups' own principal (a `SUBGROUP_SPLIT`: "60% of the Subgroup 2A Principal Distribution Amount and 20% of Subgroup 2B's to C") states each asset's subgroup in the collateral request: `"groupNum": "2", "subgroup": "2A"`. `/api/CalcCollateral` projects each subgroup on its own and returns its rows as group `"2"`'s, each stating its `subgroup`, which is what `/api/Waterfall` reads; post them unchanged. A subgroup belongs to one group, and is named apart from every group number of the request.
+
 Refused: a class two groups' steps name unless the groups past the first state `sharesClasses`, a pooled group whose `INTEREST` step pays a class group 1's does not, an `interest` other than `own` or `pooled`, a group numbered other than 2, 3, ..., a group stated twice, any other step type in a group, explicit `dealStructures` beside the groups, an engine other than ComposableStructure, and collateral whose groups are not exactly the waterfall's (a group with steps and no collateral, or collateral no group's steps pay).
 
 A group whose classes are all interest-only (a group holding only IO strips) is paid like any other: its classes' notional follows its collateral's balance.

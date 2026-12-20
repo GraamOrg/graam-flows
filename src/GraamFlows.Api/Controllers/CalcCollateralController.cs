@@ -57,6 +57,15 @@ public class CalcCollateralController : ControllerBase
             return BadRequest(new { error = marketRates.Error });
         }
 
+        // Subgroups (a SUBGROUP_SPLIT group's collateral): each is projected under its own key and
+        // its rows are returned as its group's, stating the subgroup.
+        var (subgroupOf, subgroupError) = Subgroups(request.Assets);
+        if (subgroupError != null)
+        {
+            _logger.LogWarning("collateral refused: {ValidationError}", subgroupError);
+            return BadRequest(new { error = subgroupError });
+        }
+
         // Reverse mortgage participations are projected by their own model (graam-flows E-H1): they
         // accrete, pay only when repaid or bought out, and carry a second balance, the loan.
         if (ReverseMortgageCollateral.Holds(request))
@@ -170,7 +179,7 @@ public class CalcCollateralController : ControllerBase
             );
 
             // Convert to response
-            var response = ConvertToResponse(collateralCashflows, assets);
+            var response = ConvertToResponse(collateralCashflows, assets, subgroupOf);
 
             // Say what the run priced its floating indices on. Present on every successful
             // response, not only the degraded ones: "the index was assumed" has to be readable
@@ -418,7 +427,9 @@ public class CalcCollateralController : ControllerBase
             ServiceFeeAmount = dto.ServiceFeeAmount,
             LoanCount = dto.LoanCount,
             DebtService = dto.DebtService,
-            GroupNum = dto.GroupNum,
+            // A subgroup's asset is projected under the subgroup, so each subgroup has rows of its
+            // own; ConvertToResponse returns them as the group's (see Subgroups).
+            GroupNum = string.IsNullOrEmpty(dto.Subgroup) ? dto.GroupNum : dto.Subgroup,
             AccrualBasis = AccrualBasisParser.Parse(dto.DayCount),
             PaymentFrequency = dto.PaymentFrequency ?? 12,
             NextPaymentDate = dto.NextPaymentDate,
@@ -499,7 +510,35 @@ public class CalcCollateralController : ControllerBase
         NonNegative(dto.LoanCount, "loanCount");
     }
 
-    private static CalcCollateralResponse ConvertToResponse(CollateralCashflows cashflows, IList<IAsset> assets)
+    /// <summary>
+    ///     <c>{subgroup: its group}</c> of the request's assets, or why the subgroups cannot be read: a
+    ///     subgroup stated under two groups, one that is also a group number of the request (its rows
+    ///     could not be told from that group's), or one on a reverse mortgage participation (projected
+    ///     by its own model, which does not read subgroups).
+    /// </summary>
+    internal static (Dictionary<string, string> SubgroupOf, string? Error) Subgroups(IReadOnlyList<AssetDto> assets)
+    {
+        var subgroupOf = new Dictionary<string, string>(StringComparer.Ordinal);
+        var groups = assets.Select(a => a.GroupNum).ToHashSet(StringComparer.Ordinal);
+        foreach (var a in assets.Where(a => !string.IsNullOrEmpty(a.Subgroup)))
+        {
+            var name = a.AssetId ?? a.AssetName;
+            if (string.Equals(a.AssetType, ReverseMortgageCollateral.AssetType, StringComparison.OrdinalIgnoreCase))
+                return (subgroupOf, $"Asset {name}: a reverse mortgage participation cannot state a subgroup.");
+            if (groups.Contains(a.Subgroup!))
+                return (subgroupOf, $"Asset {name}: subgroup {a.Subgroup} is also a group number of the request; " +
+                                    "a subgroup must be named apart from every group.");
+            if (subgroupOf.TryGetValue(a.Subgroup!, out var group) && group != a.GroupNum)
+                return (subgroupOf, $"Asset {name}: subgroup {a.Subgroup} is stated under group {group} and " +
+                                    $"group {a.GroupNum}; a subgroup belongs to one group.");
+            subgroupOf[a.Subgroup!] = a.GroupNum;
+        }
+
+        return (subgroupOf, null);
+    }
+
+    private static CalcCollateralResponse ConvertToResponse(
+        CollateralCashflows cashflows, IList<IAsset> assets, IReadOnlyDictionary<string, string> subgroupOf)
     {
         var periodCashflows = cashflows.PeriodCashflows;
         var response = new CalcCollateralResponse
@@ -508,6 +547,12 @@ public class CalcCollateralController : ControllerBase
         };
 
         response.Cashflows = CollateralCashflowMapper.ToDtos(periodCashflows);
+        foreach (var row in response.Cashflows)
+        {
+            if (!subgroupOf.TryGetValue(row.GroupNum, out var group)) continue;
+            row.Subgroup = row.GroupNum;
+            row.GroupNum = group;
+        }
 
         // Calculate summary
         var firstCf = periodCashflows.FirstOrDefault();
