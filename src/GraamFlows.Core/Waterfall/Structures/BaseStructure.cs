@@ -241,6 +241,16 @@ public abstract class BaseStructure : IWaterfall
         {
             foreach (var (notionalClass, notionals, propClasses) in NotionalPlan(dynGroup, groupList))
             {
+                // A notional that ends ("for the first six Accrual Periods and 0% thereafter"): on
+                // the first cash-flow date on or after its end, what is left of it is paid off, so
+                // it accrues this period's interest and none after. From then on it follows nothing:
+                // the principal of the classes it followed would run it below zero.
+                if (notionalClass.DealStructure.NotionalEndDate is { } end && cashflowDate >= end)
+                {
+                    notionalClass.Pay(cashflowDate, 0, Math.Max(notionalClass.CurrentBalance(cashflowDate), 0));
+                    continue;
+                }
+
                 var proportion = notionalClass.Tranche.OriginalBalance /
                                  propClasses.Sum(pc => pc.Tranche.OriginalBalance);
 
@@ -327,16 +337,6 @@ public abstract class BaseStructure : IWaterfall
                     var (unscheduled, scheduled, loss) = GroupNotional(periodCf, proportion);
                     notionalClass.Pay(cashflowDate, unscheduled, scheduled);
                     notionalClass.Writedown(cashflowDate, loss);
-                }
-
-                // A notional that ends ("for the first six Accrual Periods and 0% thereafter"): on
-                // the first cash-flow date on or after its end, what is left of it is paid off, so
-                // it accrues this period's interest and none after.
-                if (notionalClass.DealStructure.NotionalEndDate is { } end && cashflowDate >= end)
-                {
-                    var left = notionalClass.CurrentBalance(cashflowDate);
-                    if (left > 0)
-                        notionalClass.Pay(cashflowDate, 0, left);
                 }
             }
         }
