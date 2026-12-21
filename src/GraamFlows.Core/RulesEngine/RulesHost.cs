@@ -271,12 +271,9 @@ namespace GraamFlows.RulesEngine
             }
 
             // check scheduled variables
-            var schedVars = DynamicGroup.Deal.ScheduledVariables.Where(schedVar => schedVar.ScheduleVariableName.Equals(varName, StringComparison.InvariantCulture));
-            if (schedVars.Any())
-            {
-                var schedVarFunc = ScheduledVariableFunction.FromScheduleVariables(schedVars.ToArray());
+            var schedVarFunc = ScheduledVariableIndex.Find(DynamicGroup.Deal, varName);
+            if (schedVarFunc != null)
                 return schedVarFunc.ValueAt(PeriodCashflows.CashflowDate);
-            }
 
             var dealFv = DynamicGroup.Deal.DealFieldFieldValueByName(DynamicGroup.GroupNum, varName);
             if (dealFv != null)

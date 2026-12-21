@@ -142,13 +142,9 @@ public class DynamicGroup : IDealVariableProvider, IPayablesHost
         // check scheduled variables
         if (asOfDate != null)
         {
-            var schedVars = Deal.ScheduledVariables.Where(schedVar =>
-                schedVar.ScheduleVariableName.Equals(varName, StringComparison.InvariantCulture)).ToList();
-            if (schedVars.Any())
-            {
-                var schedVarFunc = ScheduledVariableFunction.FromScheduleVariables(schedVars.ToArray());
+            var schedVarFunc = ScheduledVariableIndex.Find(Deal, varName);
+            if (schedVarFunc != null)
                 return schedVarFunc.ValueAt(asOfDate.Value);
-            }
         }
 
         // check field values

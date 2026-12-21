@@ -39,9 +39,14 @@ public class ScheduledVariableFunction
 
     public IScheduledVariable SchedVarForDate(DateTime date)
     {
-        foreach (var schedVar in _schedVars.Reverse())
+        // The last row (in date order) whose dates hold the date; walked from the end in place
+        // rather than through a reversed copy, as this runs once per formula per period.
+        for (var i = _schedVars.Length - 1; i >= 0; i--)
+        {
+            var schedVar = _schedVars[i];
             if (date >= schedVar.BeginDate && date <= schedVar.EndDate)
                 return schedVar;
+        }
 
         // constant extrapolation, so far nothing requires a different extrapolation method.
         var distanceFromBegin = Math.Abs((_schedVars.First().BeginDate - date).TotalDays);

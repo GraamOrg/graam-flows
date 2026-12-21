@@ -24,6 +24,45 @@ public static class RulesHostDispatch
 
     private static readonly ConcurrentDictionary<MethodInfo, ParameterInfo[]> ParamCache = new();
 
+    private static readonly ConcurrentDictionary<CallSignature, MethodInfo> Resolved = new();
+
+    /// <summary>A call's function name and its arguments' runtime types (null for a null argument).</summary>
+    private readonly struct CallSignature : IEquatable<CallSignature>
+    {
+        private readonly string _name;
+        private readonly Type?[] _types;
+        private readonly int _hash;
+
+        public CallSignature(string name, object?[] args)
+        {
+            _name = name;
+            _types = new Type?[args.Length];
+            var h = new HashCode();
+            h.Add(name, StringComparer.Ordinal);
+            for (var i = 0; i < args.Length; i++)
+            {
+                _types[i] = args[i]?.GetType();
+                h.Add(_types[i]);
+            }
+
+            _hash = h.ToHashCode();
+        }
+
+        public bool Equals(CallSignature other)
+        {
+            if (_hash != other._hash || _types.Length != other._types.Length ||
+                !string.Equals(_name, other._name, StringComparison.Ordinal))
+                return false;
+            for (var i = 0; i < _types.Length; i++)
+                if (_types[i] != other._types[i])
+                    return false;
+            return true;
+        }
+
+        public override bool Equals(object? obj) => obj is CallSignature other && Equals(other);
+        public override int GetHashCode() => _hash;
+    }
+
     public static bool IsFunction(string name) => Table.Value.ContainsKey(name);
 
     public static object? Invoke(RulesHost host, string name, object?[] args)
@@ -32,7 +71,23 @@ public static class RulesHostDispatch
             throw new FormulaRuntimeException(
                 $"Unknown formula function '{name}'. The finance library exposes no such function.");
 
-        var best = Resolve(name, candidates, args, out var finalArgs);
+        // The overload a call binds depends only on the name and its arguments' runtime types
+        // (ConvCost reads nothing else), so it is resolved once per such signature. A call that
+        // binds no overload, or is ambiguous, is never stored: it throws on every call, as before.
+        var sig = new CallSignature(name, args);
+        MethodInfo best;
+        object?[] finalArgs;
+        if (Resolved.TryGetValue(sig, out var cached))
+        {
+            best = cached;
+            finalArgs = BuildCallArgs(cached, args);
+        }
+        else
+        {
+            best = Resolve(name, candidates, args, out finalArgs);
+            Resolved.TryAdd(sig, best);
+        }
+
         try
         {
             return best.Invoke(host, finalArgs);
@@ -75,7 +130,7 @@ public static class RulesHostDispatch
             throw new FormulaRuntimeException(
                 $"The call to '{name}' with ({DescribeArgs(args)}) is ambiguous between overloads.");
 
-        finalArgs = BuildCallArgs(best.Value, args);
+        finalArgs = BuildCallArgs(best.Value.Method, args);
         return best.Value.Method;
     }
 
@@ -199,9 +254,9 @@ public static class RulesHostDispatch
         }
     }
 
-    private static object?[] BuildCallArgs(Candidate c, object?[] args)
+    private static object?[] BuildCallArgs(MethodInfo method, object?[] args)
     {
-        var ps = ParamCache.GetOrAdd(c.Method, mi => mi.GetParameters());
+        var ps = ParamCache.GetOrAdd(method, mi => mi.GetParameters());
         var hasParams = ps.Length > 0 && IsParamsArray(ps[^1]);
         var result = new object?[ps.Length];
 
@@ -218,14 +273,34 @@ public static class RulesHostDispatch
         for (var i = 0; i < fixedCount; i++)
             result[i] = Coerce(args[i], ps[i].ParameterType);
 
-        var elementType = ps[^1].ParameterType.GetElementType()!;
+        var arrayType = ps[^1].ParameterType;
+        var elementType = arrayType.GetElementType()!;
         var count = args.Length - fixedCount;
-        var arr = Array.CreateInstance(elementType, count);
-        for (var i = 0; i < count; i++)
-            arr.SetValue(Coerce(args[fixedCount + i], elementType), i);
+        var arr = NewArray(arrayType, count);
+        if (arr is object?[] refs)
+            // A reference-type array (string[], IPayable[], ...): stored directly, the array's own
+            // covariance check standing in for SetValue's.
+            for (var i = 0; i < count; i++)
+                refs[i] = Coerce(args[fixedCount + i], elementType);
+        else
+            for (var i = 0; i < count; i++)
+                arr.SetValue(Coerce(args[fixedCount + i], elementType), i);
         result[fixedCount] = arr;
         return result;
     }
+
+    // A params array of its own type, made by a typed `new T[n]` compiled once per array type: a
+    // reflection array allocation per call was a seventh of a large deal's run.
+    private static readonly ConcurrentDictionary<Type, Func<int, Array>> ArrayFactories = new();
+
+    private static Array NewArray(Type arrayType, int count) =>
+        ArrayFactories.GetOrAdd(arrayType, t =>
+            (Func<int, Array>)typeof(RulesHostDispatch)
+                .GetMethod(nameof(TypedArray), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(t.GetElementType()!)
+                .CreateDelegate(typeof(Func<int, Array>)))(count);
+
+    private static Array TypedArray<T>(int count) => new T[count];
 
     private static object? Coerce(object? value, Type target)
     {
@@ -248,8 +323,12 @@ public static class RulesHostDispatch
         return value; // reference types already assignable
     }
 
+    // Whether a parameter is a `params` array, read once per parameter: the attribute lookup is a
+    // reflection metadata read, and the resolver asks it of every candidate on every call.
+    private static readonly ConcurrentDictionary<ParameterInfo, bool> ParamsArrayCache = new();
+
     private static bool IsParamsArray(ParameterInfo p) =>
-        p.ParameterType.IsArray && p.IsDefined(typeof(ParamArrayAttribute), false);
+        ParamsArrayCache.GetOrAdd(p, q => q.ParameterType.IsArray && q.IsDefined(typeof(ParamArrayAttribute), false));
 
     private static bool IsReferenceOrNullable(Type t) =>
         !t.IsValueType || Nullable.GetUnderlyingType(t) != null;

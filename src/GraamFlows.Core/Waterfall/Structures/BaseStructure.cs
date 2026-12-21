@@ -201,23 +201,46 @@ public abstract class BaseStructure : IWaterfall
         return (unscheduled, scheduled, loss);
     }
 
+    // Each group's notional classes and the classes each one follows, read on the run's first
+    // Payment Date: both follow from the deal's classes, which do not change during a run. Keyed by
+    // the run's own group object, with the groups it was read across.
+    private readonly Dictionary<DynamicGroup, (IReadOnlyList<DynamicGroup> Groups,
+        List<(DynamicClass Notional, List<string> Names, List<DynamicClass> Follows)> Plan)> _notionalPlans = new();
+
+    private List<(DynamicClass Notional, List<string> Names, List<DynamicClass> Follows)> NotionalPlan(DynamicGroup dynGroup,
+        IReadOnlyList<DynamicGroup> groups)
+    {
+        if (_notionalPlans.TryGetValue(dynGroup, out var cached) && cached.Groups.Count == groups.Count &&
+            cached.Groups.Select((g, i) => ReferenceEquals(g, groups[i])).All(x => x))
+            return cached.Plan;
+
+        var plan = new List<(DynamicClass, List<string>, List<DynamicClass>)>();
+        foreach (var notionalClass in dynGroup.DynamicClasses
+                     .Where(dc => dc.DealStructure?.PayFromEnum == PayFromEnum.Notional))
+        {
+            var notionals = new List<string>();
+            if (notionalClass.DealStructure.ExchangableTranche != null)
+                notionals.AddRange(notionalClass.DealStructure.ExchangableTranche.Split(','));
+            notionals = notionals.Distinct().ToList();
+
+            var propClasses = notionals
+                .SelectMany(nc => groups.Select(dg => dg.ClassByName(nc.Trim())).Where(dc => dc != null))
+                .ToList();
+            plan.Add((notionalClass, notionals, propClasses));
+        }
+
+        _notionalPlans[dynGroup] = (groups.ToList(), plan);
+        return plan;
+    }
+
     protected void PayNotionalClasses(DateTime cashflowDate, IEnumerable<DynamicGroup> dynGroups,
         IEnumerable<PeriodCashflows> periodCfs)
     {
-        foreach (var dynGroup in dynGroups)
+        var groupList = dynGroups as IReadOnlyList<DynamicGroup> ?? dynGroups.ToList();
+        foreach (var dynGroup in groupList)
         {
-            var notionalClasses = dynGroup.DynamicClasses
-                .Where(dc => dc.DealStructure?.PayFromEnum == PayFromEnum.Notional).ToList();
-            foreach (var notionalClass in notionalClasses)
+            foreach (var (notionalClass, notionals, propClasses) in NotionalPlan(dynGroup, groupList))
             {
-                var notionals = new List<string>();
-                if (notionalClass.DealStructure.ExchangableTranche != null)
-                    notionals.AddRange(notionalClass.DealStructure.ExchangableTranche.Split(','));
-                notionals = notionals.Distinct().ToList();
-
-                var propClasses = notionals
-                    .SelectMany(nc => dynGroups.Select(dg => dg.ClassByName(nc.Trim())).Where(dc => dc != null))
-                    .ToList();
                 var proportion = notionalClass.Tranche.OriginalBalance /
                                  propClasses.Sum(pc => pc.Tranche.OriginalBalance);
 
@@ -309,6 +332,44 @@ public abstract class BaseStructure : IWaterfall
         }
     }
 
+    // The exchange classes in settlement order and each one's components, for the groups they were
+    // read from. Both follow from the deal's classes and shares alone, which do not change during a
+    // run, so they are read on the run's first Payment Date and not again. Keyed by the run's own
+    // group objects: another run (another structure's groups) reads its own.
+    private List<DynamicGroup>? _exchPlanGroups;
+    private List<DynamicClass>? _exchOrder;
+    private Dictionary<DynamicClass, List<(DynamicTranche Tranche, double Proportion)>?>? _exchComponents;
+
+    private (List<DynamicClass> Order, Func<DynamicClass, List<(DynamicTranche Tranche, double Proportion)>?> ComponentsOf)
+        ExchangePlan(List<DynamicGroup> groups)
+    {
+        var same = _exchPlanGroups != null && _exchPlanGroups.Count == groups.Count;
+        for (var i = 0; same && i < groups.Count; i++)
+            same = ReferenceEquals(_exchPlanGroups![i], groups[i]);
+        if (!same)
+        {
+            var exchClasses = groups.SelectMany(g => g.DynamicClasses)
+                .Where(dc => dc.DealStructure?.PayFromEnum == PayFromEnum.Exchange)
+                .Distinct()
+                .ToList();
+            var tranchesByName = TranchesByName(groups);
+            var components = new Dictionary<DynamicClass, List<(DynamicTranche Tranche, double Proportion)>?>();
+            List<(DynamicTranche Tranche, double Proportion)>? Read(DynamicClass dc)
+            {
+                if (!components.TryGetValue(dc, out var c))
+                    components[dc] = c = ExchangeComponentsOf(tranchesByName, dc);
+                return c;
+            }
+
+            _exchOrder = OrderExchangeClassesByDependency(exchClasses, Read);
+            _exchComponents = components;
+            _exchPlanGroups = groups.ToList();
+        }
+
+        var plan = _exchComponents!;
+        return (_exchOrder!, dc => plan.TryGetValue(dc, out var c) ? c : null);
+    }
+
     protected void PayExchangeables(DateTime cashflowDate, IEnumerable<DynamicGroup> dynGroups,
         IEnumerable<PeriodCashflows> periodCfs, out IList<DynamicClass> payFromAllocator,
         IRateProvider rateProvider = null)
@@ -327,18 +388,15 @@ public abstract class BaseStructure : IWaterfall
         // names, after every tranche it depends on already carries this period's cashflow. A class of
         // one group is settled while that group pays; a shared one (an MX class of two groups'
         // classes) while any group holding one of its components does, once.
-        var exchClasses = groups.SelectMany(g => g.DynamicClasses)
-            .Where(dc => dc.DealStructure?.PayFromEnum == PayFromEnum.Exchange)
-            .Distinct()
-            .ToList();
+        var (exchOrder, ComponentsOf) = ExchangePlan(groups);
         // The classes accreting pass-through steps pay: an exchange class of them is their sum (AccretingAggregate),
         // and once settled, a component of the classes that follow it in this walk.
         var deal = groups.FirstOrDefault()?.Deal;
         var accreting = deal?.AccretingPassThroughs is { Count: > 0 } ? AccretingAggregate.KindsOf(deal) : null;
 
-        foreach (var exchClass in OrderExchangeClassesByDependency(groups, exchClasses))
+        foreach (var exchClass in exchOrder)
         {
-            var components = ExchangeComponentsOf(groups, exchClass);
+            var components = ComponentsOf(exchClass);
             var shared = exchClass.DealStructure.GroupNum == "0";
             var paying = shared
                 ? components != null && groups.Any(g => Paying(g) && components.Any(c => g.DynamicClasses
@@ -518,15 +576,26 @@ public abstract class BaseStructure : IWaterfall
     ///     components only through `ExchangableTranche` takes 100% of each, which is what the
     ///     absent-share default has always meant.
     /// </remarks>
-    private static List<(DynamicTranche Tranche, double Proportion)> ExchangeComponentsOf(
-        IReadOnlyList<DynamicGroup> dynGroups, DynamicClass exchClass)
+    /// <summary>
+    ///     Every group's tranches by name (case-insensitive), the first of a name in group, class and
+    ///     tranche order: a shared exchange class's components are in more than one group.
+    /// </summary>
+    private static Dictionary<string, DynamicTranche> TranchesByName(IReadOnlyList<DynamicGroup> dynGroups)
     {
-        // Every group's classes: a shared exchange class's components are in more than one.
-        var all = dynGroups.SelectMany(g => g.DynamicClasses).SelectMany(dc => dc.DynamicTranches).Distinct().ToList();
+        var byName = new Dictionary<string, DynamicTranche>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in dynGroups.SelectMany(g => g.DynamicClasses).SelectMany(dc => dc.DynamicTranches))
+            if (t.Tranche.TrancheName != null)
+                byName.TryAdd(t.Tranche.TrancheName, t);
+        return byName;
+    }
+
+    private static List<(DynamicTranche Tranche, double Proportion)>? ExchangeComponentsOf(
+        Dictionary<string, DynamicTranche> tranchesByName, DynamicClass exchClass)
+    {
         var dynGroup = exchClass.DynamicGroup;
 
-        DynamicTranche ByName(string name) => all.FirstOrDefault(t =>
-            string.Equals(t.Tranche.TrancheName, name, StringComparison.OrdinalIgnoreCase));
+        DynamicTranche? ByName(string name) =>
+            name != null && tranchesByName.TryGetValue(name, out var t) ? t : null;
 
         var declared = dynGroup.Deal.ExchShares?
             .Where(es => string.Equals(es.ClassGroupName, exchClass.Tranche.TrancheName,
@@ -610,7 +679,8 @@ public abstract class BaseStructure : IWaterfall
     ///     component.
     /// </remarks>
     private static List<DynamicClass> OrderExchangeClassesByDependency(
-        IReadOnlyList<DynamicGroup> dynGroups, List<DynamicClass> exchClasses)
+        List<DynamicClass> exchClasses,
+        Func<DynamicClass, List<(DynamicTranche Tranche, double Proportion)>?> componentsOf)
     {
         var byTrancheName = new Dictionary<string, DynamicClass>(StringComparer.OrdinalIgnoreCase);
         foreach (var dc in exchClasses)
@@ -626,7 +696,7 @@ public abstract class BaseStructure : IWaterfall
                 return;
             state[dc] = 1;
 
-            var components = ExchangeComponentsOf(dynGroups, dc);
+            var components = componentsOf(dc);
             if (components != null)
                 foreach (var (tran, _) in components)
                     if (byTrancheName.TryGetValue(tran.Tranche.TrancheName, out var dep) && dep != dc)
@@ -878,6 +948,13 @@ public abstract class BaseStructure : IWaterfall
         return true;
     }
 
+    // The deal's pay rules in execution order (a stable sort, ties in the order the deal lists them),
+    // sorted once per deal: they are filled when the request is read and never change in a run.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IDeal, IPayRule[]> SortedPayRules = new();
+
+    private static IPayRule[] PayRulesInOrder(IDeal deal) =>
+        SortedPayRules.GetValue(deal, d => d.PayRules.OrderBy(pr => pr.RuleExecutionOrder).ToArray());
+
     public void ExecutePayRules(IDeal deal, DynamicGroup dynGroup, IPayRuleExecutor payRuleExecutor,
         List<TriggerValue> triggerValues, PeriodCashflows adjPeriodCf)
     {
@@ -894,7 +971,7 @@ public abstract class BaseStructure : IWaterfall
         var funded = dynGroup.DealClasses?.Any(dc => dc.Tranche.OriginalBalance > 0) == true ||
                      this is not ComposableStructure ||
                      !dynGroup.DynamicClasses.Any(dc => dc.Tranche.CashflowTypeEnum == CashflowType.InterestOnly);
-        foreach (var payRule in deal.PayRules.OrderBy(pr => pr.RuleExecutionOrder))
+        foreach (var payRule in PayRulesInOrder(deal))
         {
             if (payRule.ClassGroupName.StartsWith("GROUP_"))
             {

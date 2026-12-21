@@ -368,9 +368,12 @@ public class ComposableStructure : BaseStructure
 
                 // This Payment Date's modification write-down, before the tests read it: the
                 // step that applies it runs after them (see PlanModificationWritedown).
+                // The group's tranches are read only by a group with a Modification Loss Priority.
                 dynGroup.PendingModificationWritedown = PlanModificationWritedown(deal, dynGroup,
                     rateProvider, adjPeriodCf,
-                    dynGroup.DynamicClasses.SelectMany(dc => dc.DynamicTranches).ToList(),
+                    dynGroup.ModificationLossLadder is { Rungs.Count: > 0 }
+                        ? dynGroup.DynamicClasses.SelectMany(dc => dc.DynamicTranches).ToList()
+                        : new List<DynamicTranche>(),
                     ExcessSpreadFirstLoss(deal, executionOrder));
 
                 // Test triggers and record results. Termination is deferred — ComposableStructure
@@ -2719,8 +2722,7 @@ public class ComposableStructure : BaseStructure
     {
         return deal.DealVariables.Any(v =>
                    v.VariableName.Equals(varName, StringComparison.InvariantCultureIgnoreCase)) ||
-               deal.ScheduledVariables.Any(sv =>
-                   sv.ScheduleVariableName.Equals(varName, StringComparison.InvariantCulture));
+               ScheduledVariableIndex.Contains(deal, varName);
     }
 
     /// <summary>
