@@ -232,7 +232,38 @@ public class WaterfallController : ControllerBase
 
         response.UnderlyingCashflows = underlying?.Underlying;
         response.UnderlyingDeals = underlying?.Deals;
+
+        // Classes priced off the run's own rows, before the output leaves any of them off.
+        if (request.Pricing is { Count: > 0 } pricing)
+            response.Pricing = pricing
+                .Select(p => WaterfallPricing.Price(p, response.TrancheCashflows, settleDate))
+                .ToList();
+        ApplyOutput(response, request.Output);
         return response;
+    }
+
+    /// <summary>
+    ///     Leave off the response what <see cref="WaterfallRequest.Output" /> says to. Each part it does not
+    ///     name is carried as before.
+    /// </summary>
+    internal static void ApplyOutput(WaterfallResponse response, WaterfallOutputDto? output)
+    {
+        if (output == null)
+            return;
+        if (output.TrancheCashflows is { } keep)
+        {
+            var wanted = new HashSet<string>(keep, StringComparer.Ordinal);
+            response.TrancheRowCounts = response.TrancheCashflows.ToDictionary(kv => kv.Key, kv => kv.Value.Count);
+            response.TrancheCashflows = response.TrancheCashflows
+                .Where(kv => wanted.Contains(kv.Key))
+                .ToDictionary(kv => kv.Key, kv => kv.Value);
+        }
+        if (output.Summary == false)
+            response.Summary = null;
+        if (output.UnderlyingDeals == false)
+            response.UnderlyingDeals = null;
+        if (output.UnderlyingCashflows == false)
+            response.UnderlyingCashflows = null;
     }
 
     /// <summary>A child deal's run, one level down an underlying chain: validated as a request is, then <see cref="Run" />.</summary>
