@@ -106,6 +106,119 @@ public class WaterfallRequest
     ///     purchases, on the response. Off by default so existing responses are unchanged.
     /// </summary>
     public bool IncludeCollateralCashflows { get; set; }
+
+    /// <summary>
+    ///     Classes to price off this run's own cashflows, as <c>/api/Pricing</c> prices a stream: each entry is
+    ///     answered on <see cref="WaterfallResponse.Pricing" />, in order. The stream is the class's rows as
+    ///     <see cref="WaterfallResponse.TrancheCashflows" /> carries them (principal = scheduled + unscheduled),
+    ///     the balance bought is the class's begin balance on its first row on or after the settle date, and
+    ///     the accrual start is the last row before it (see <see cref="WaterfallPricingDto" />). A caller that
+    ///     wants only yields need not be sent, and send back, the cashflows. Absent, nothing is priced.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<WaterfallPricingDto>? Pricing { get; set; }
+
+    /// <summary>
+    ///     What the response carries (<see cref="WaterfallOutputDto" />). Absent, it carries everything it
+    ///     always has.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WaterfallOutputDto? Output { get; set; }
+}
+
+/// <summary>
+///     One class to price off the run (<see cref="WaterfallRequest.Pricing" />). The conventions are the class's
+///     own and the caller's to state, as on <c>/api/Pricing</c>; the stream, the balance and the accrual start
+///     are read off the run.
+/// </summary>
+public class WaterfallPricingDto
+{
+    /// <summary>The class, by its name in <see cref="WaterfallResponse.TrancheCashflows" />.</summary>
+    public string Class { get; set; } = "";
+
+    /// <summary>"price" | "yield" | "spread", as on <c>/api/Pricing</c>.</summary>
+    public string InputType { get; set; } = "price";
+
+    public double InputValue { get; set; }
+
+    /// <summary>The date bought. Absent, the request's settle date.</summary>
+    public DateTime? SettleDate { get; set; }
+
+    public string DayCount { get; set; } = "Actual360";
+    public string Compounding { get; set; } = "SemiAnnual";
+    public int PayDelay { get; set; }
+
+    /// <summary>
+    ///     The class's payment day of the month: places the accrual start of a settlement before the first
+    ///     row (one month before the first row, on this day). Absent, the first row's day.
+    /// </summary>
+    public int? PayDay { get; set; }
+
+    /// <summary>Interest-only: the WAL is read off the notional's decline.</summary>
+    public bool IsIo { get; set; }
+
+    /// <summary>
+    ///     With <see cref="InputType" /> "price": <see cref="InputValue" /> is the CLEAN price, and the class is
+    ///     bought at it plus the accrued interest its own rows carry at settlement (the result's
+    ///     <see cref="WaterfallPricingResultDto.Price" /> is the price paid), as a document whose notes accrue
+    ///     before settlement strikes its yields. The accrued is the one <c>/api/Pricing</c> reports for the class.
+    /// </summary>
+    public bool AddAccrued { get; set; }
+
+    /// <summary>A rate curve, [[term, rate], ...], for spread, DM and duration.</summary>
+    public List<double[]>? Rates { get; set; }
+}
+
+/// <summary>
+///     What a waterfall response carries (<see cref="WaterfallRequest.Output" />). Every part left unsaid is
+///     carried as before, so <c>{}</c> is the whole response.
+/// </summary>
+public class WaterfallOutputDto
+{
+    /// <summary>
+    ///     The classes whose rows <see cref="WaterfallResponse.TrancheCashflows" /> carries. Absent, every class's;
+    ///     empty, none. A class the run has no rows for is simply not there. Named, the response also carries
+    ///     <see cref="WaterfallResponse.TrancheRowCounts" />: every class of the run, and how many rows it has.
+    /// </summary>
+    public List<string>? TrancheCashflows { get; set; }
+
+    /// <summary><see cref="WaterfallResponse.Summary" />. Absent or true, carried.</summary>
+    public bool? Summary { get; set; }
+
+    /// <summary>
+    ///     <see cref="WaterfallResponse.UnderlyingDeals" />: every class of every underlying deal, as its own
+    ///     waterfall paid it. Absent or true, carried. It can be half a re-REMIC's response.
+    /// </summary>
+    public bool? UnderlyingDeals { get; set; }
+
+    /// <summary><see cref="WaterfallResponse.UnderlyingCashflows" />. Absent or true, carried.</summary>
+    public bool? UnderlyingCashflows { get; set; }
+}
+
+/// <summary>A <see cref="WaterfallPricingDto" />'s answer: <c>/api/Pricing</c>'s, or why there is none.</summary>
+public class WaterfallPricingResultDto
+{
+    public string Class { get; set; } = "";
+    public string InputType { get; set; } = "";
+    public double InputValue { get; set; }
+    public double? Price { get; set; }
+    public double? Yield { get; set; }
+    public double? Spread { get; set; }
+    public double? Dm { get; set; }
+    public double? ModifiedDuration { get; set; }
+    public double? Wal { get; set; }
+    public double? AccruedInterest { get; set; }
+    public double? DirtyPrice { get; set; }
+
+    /// <summary>The balance bought: the class's begin balance on its first row on or after the settle date.</summary>
+    public double? Balance { get; set; }
+
+    /// <summary>The accrual start the accrued interest was struck from.</summary>
+    public DateTime? StartAccrualPeriod { get; set; }
+
+    /// <summary>Why the class has no price: absent from the run, nothing left to price, or the solver's refusal.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Error { get; set; }
 }
 
 /// <summary>
@@ -1459,7 +1572,10 @@ public class WaterfallResponse
     public Dictionary<string, List<TrancheCashflowDto>> TrancheCashflows { get; set; } = new();
     public List<TriggerResultDto>? TriggerResults { get; set; }
     public DateTime? TerminationDate { get; set; }
-    public WaterfallSummaryDto Summary { get; set; } = new();
+
+    /// <summary>Every class's WAL and totals. Left off only when <see cref="WaterfallOutputDto.Summary" /> says so.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WaterfallSummaryDto? Summary { get; set; } = new();
 
     /// <summary>Present when the request set <see cref="WaterfallRequest.ReportCashLedger" />.</summary>
     public CashLedgerDto? CashLedger { get; set; }
@@ -1533,6 +1649,18 @@ public class WaterfallResponse
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, UnderlyingDealCashflowsDto>? UnderlyingDeals { get; set; }
+
+    /// <summary>
+    ///     Every class of the run and how many rows it has, in the order <see cref="TrancheCashflows" /> would
+    ///     carry them: present when <see cref="WaterfallOutputDto.TrancheCashflows" /> named the classes whose rows
+    ///     come back, so a caller still knows which classes ran, and which paid nothing at all.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? TrancheRowCounts { get; set; }
+
+    /// <summary>The answers to <see cref="WaterfallRequest.Pricing" />, in its order. Present only when it was asked.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<WaterfallPricingResultDto>? Pricing { get; set; }
 }
 
 public class InterestDiversionResultDto

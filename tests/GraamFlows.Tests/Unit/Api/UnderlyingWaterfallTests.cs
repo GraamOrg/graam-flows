@@ -176,7 +176,7 @@ public class UnderlyingWaterfallTests
     ///     The parent: group 1 on its own loans (class A); group 2 on 100% of the child's BC (VK, VL, ZC,
     ///     and VC = VK + VL); group 3 on half the child's IO strip (class SI, an IO class on group 3's notional).
     /// </summary>
-    private static WaterfallRequest Request(Action<WaterfallRequest>? edit = null)
+    internal static WaterfallRequest Request(Action<WaterfallRequest>? edit = null)
     {
         var child = ChildDeal();
         var request = new WaterfallRequest
@@ -231,7 +231,7 @@ public class UnderlyingWaterfallTests
     private static ActionResult<WaterfallResponse> Run(WaterfallRequest request) =>
         new WaterfallController(NullLogger<WaterfallController>.Instance).Execute(request);
 
-    private static WaterfallResponse Ok(WaterfallRequest request)
+    internal static WaterfallResponse Ok(WaterfallRequest request)
     {
         var result = Run(request).Result;
         if (result is BadRequestObjectResult bad)
