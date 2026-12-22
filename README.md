@@ -417,7 +417,7 @@ Each step uses a payable structure tree to define distribution order:
 | Enhancement cap | `CSCAP(0.055, seniors, subs)` | Redirect excess credit support to subs |
 | Target balance | `TARGET('var', primary, cap)` | Pay the primary leg down to a target balance, the rest to the cap leg |
 | Planned amortization | `PAC('schedule', senior, support)` | Pay the PAC class to its scheduled balance, the rest to support |
-| Fixed amount | `FIXED(var, primary, overflow)` | Fixed dollar amount to primary, rest to overflow |
+| Fixed amount | `FIXED(var, primary, overflow)` | Up to a dollar amount each payment date to primary, the rest to overflow, then back to primary. One amount per date across scheduled, prepaid and recovered principal; what a date does not pay is not carried forward. For an amount with a start date, give its scheduled variable a row of 0 up to that date: before its first row a scheduled variable reads the nearest row's value |
 | Forced paydown | `FORCE_PAYDOWN(forced, support)` | Force one tranche to zero first |
 | Accrete | `ACCRETE('OC')` | Accrete an OC class's balance from excess |
 

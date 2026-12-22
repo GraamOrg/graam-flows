@@ -613,7 +613,7 @@ namespace GraamFlows.RulesEngine
 
         protected FixedStructure FIXED(string @var, IPayable @fixed, IPayable support)
         {
-            return new FixedStructure(DynamicGroup, @var, @fixed, support);
+            return new FixedStructure(DynamicGroup, @var, @fixed, support, DynamicGroup.FixedAmounts);
         }
         
         protected ForcedPaydownStructure FORCE_PAYDOWN(IPayable forced, IPayable support)
@@ -623,7 +623,7 @@ namespace GraamFlows.RulesEngine
 
         protected FixedStructure FIXED(double fixedAmt, IPayable @fixed, IPayable support)
         {
-            return new FixedStructure(fixedAmt, @fixed, support);
+            return new FixedStructure(fixedAmt, @fixed, support, DynamicGroup.FixedAmounts);
         }
 
         protected SequentialStructure SEQ(params string[] arrClasses)
