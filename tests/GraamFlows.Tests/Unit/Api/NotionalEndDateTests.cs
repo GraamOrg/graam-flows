@@ -88,7 +88,8 @@ public class NotionalEndDateTests
     {
         var periods = new List<PeriodCashflowDto>();
         var balance = ABalance;
-        const double wac = 4.5;
+        // Enough interest for A and X both, so no shortfall carries into later periods.
+        const double wac = 7.0;
         for (var i = 0; i < 36 && balance > 1.0; i++)
         {
             var interest = balance * wac / 100 / 12;
