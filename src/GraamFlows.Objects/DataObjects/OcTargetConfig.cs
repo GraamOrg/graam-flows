@@ -5,6 +5,7 @@ namespace GraamFlows.Objects.DataObjects;
 /// Target OC calculation depends on FormulaType:
 /// - "max" (default): MAX(TargetPct * PoolBalance, FloorAmt)
 /// - "sum_of": TargetPct * PoolBalance + FloorAmt
+/// then at most CapAmt, less SubtractAmt, never below MinimumAmt; TargetPct is StepDown's once its classes are paid.
 /// </summary>
 public record OcTargetConfig
 {
@@ -63,6 +64,35 @@ public record OcTargetConfig
     public YsocSchedule? Ysoc { get; init; }
 
     /// <summary>
+    /// Dollars taken off the formula's target, e.g. the reserve account's required amount ("(1)
+    /// 14.75% of the Pool Balance; minus (2) the amount required to be on deposit in the reserve
+    /// account"). Zero by default.
+    /// </summary>
+    public double SubtractAmt { get; init; }
+
+    /// <summary>
+    /// The most the formula's target is, in dollars ("the lesser of (i) 8.00% of the pool balance ...
+    /// and (ii) 4.50% of the initial pool balance"), applied before <see cref="SubtractAmt" />. Null:
+    /// no cap.
+    /// </summary>
+    public double? CapAmt { get; init; }
+
+    /// <summary>
+    /// The least the target ever is, in dollars, applied after <see cref="SubtractAmt" /> ("the
+    /// greater of (a) the sum of 16.00% of the Pool Balance and 1.00% of the cutoff Pool Balance and
+    /// (b) 1.50% of the cutoff Pool Balance"; "will not be allowed to step down ... below 0.50% of
+    /// the initial Pool Balance"). Null: no such floor.
+    /// </summary>
+    public double? MinimumAmt { get; init; }
+
+    /// <summary>
+    /// A second <see cref="TargetPct" /> in force on every Payment Date after named classes are paid
+    /// in full ("for each payment date on or prior to the payment date on which the Class A-2 notes
+    /// are paid in full, 14.00% ... and for each payment date after ..., 13.00%"), or null.
+    /// </summary>
+    public OcTargetStepDown? StepDown { get; init; }
+
+    /// <summary>
     /// Calculate target OC given a pool balance.
     /// </summary>
     public double CalculateTargetOc(double poolBalance) => CalculateTargetOc(poolBalance, poolBalance);
@@ -72,18 +102,38 @@ public record OcTargetConfig
     /// measured on (<paramref name="ocBase" />: the Adjusted Pool Balance on a YSOC deal, else the
     /// pool). The full-turbo threshold reads the pool, as the documents state it.
     /// </summary>
-    public double CalculateTargetOc(double poolBalance, double ocBase)
+    public double CalculateTargetOc(double poolBalance, double ocBase) =>
+        CalculateTargetOc(poolBalance, ocBase, steppedDown: false);
+
+    /// <summary>
+    /// The target OC on a Payment Date: <paramref name="steppedDown" /> says whether every class
+    /// <see cref="StepDown" /> names was paid in full on an earlier Payment Date.
+    /// </summary>
+    public double CalculateTargetOc(double poolBalance, double ocBase, bool steppedDown)
     {
         if (FullTurboPoolPct is > 0 && CutoffPoolBalance is > 0
             && poolBalance <= FullTurboPoolPct.Value * CutoffPoolBalance.Value)
             return ocBase;
 
         var targetPoolBalance = UseInitialBalance ? InitialPoolBalance!.Value : ocBase;
+        var pct = steppedDown && StepDown != null ? StepDown.TargetPct : TargetPct;
 
-        return FormulaType?.ToLowerInvariant() switch
+        var target = FormulaType?.ToLowerInvariant() switch
         {
-            "sum_of" => TargetPct * targetPoolBalance + FloorAmt,
-            _ => Math.Max(TargetPct * targetPoolBalance, FloorAmt)
+            "sum_of" => pct * targetPoolBalance + FloorAmt,
+            _ => Math.Max(pct * targetPoolBalance, FloorAmt)
         };
+        if (CapAmt.HasValue)
+            target = Math.Min(target, CapAmt.Value);
+        if (SubtractAmt > 0)
+            target = Math.Max(target - SubtractAmt, 0);
+        return MinimumAmt.HasValue ? Math.Max(target, MinimumAmt.Value) : target;
     }
+}
+
+/// <summary>The target share in force once every one of <see cref="Classes" /> is paid in full.</summary>
+public record OcTargetStepDown
+{
+    public IReadOnlyList<string> Classes { get; init; } = Array.Empty<string>();
+    public double TargetPct { get; init; }
 }

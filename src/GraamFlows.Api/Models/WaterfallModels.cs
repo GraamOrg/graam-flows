@@ -484,6 +484,40 @@ public class OcTargetDto
     /// is a share of the Adjusted Pool Balance.
     /// </summary>
     public YsocDto? Ysoc { get; set; }
+
+    /// <summary>
+    /// Optional: dollars taken off the formula's target, e.g. the reserve account's required amount
+    /// ("14.75% of the Pool Balance; minus the amount required to be on deposit in the reserve
+    /// account"). Zero or more.
+    /// </summary>
+    public double? SubtractAmt { get; set; }
+
+    /// <summary>
+    /// Optional: the least the target ever is, in dollars, after <see cref="SubtractAmt" /> ("the
+    /// greater of (a) the sum of 16.00% of the Pool Balance and 1.00% of the cutoff Pool Balance and
+    /// (b) 1.50% of the cutoff Pool Balance"). Zero or more.
+    /// </summary>
+    public double? MinimumAmt { get; set; }
+
+    /// <summary>
+    /// Optional: the most the formula's target is, in dollars, before <see cref="SubtractAmt" /> ("the
+    /// lesser of (i) 8.00% of the pool balance and (ii) 4.50% of the initial pool balance"). Zero or more.
+    /// </summary>
+    public double? CapAmt { get; set; }
+
+    /// <summary>
+    /// Optional: the <see cref="TargetPct" /> in force on every Payment Date after each of
+    /// <c>classes</c> is paid in full (a class is paid in full on an earlier Payment Date when it
+    /// opens the period with no balance), as the YSOC's own switch reads it.
+    /// </summary>
+    public OcTargetStepDownDto? AfterPaidInFull { get; set; }
+}
+
+/// <summary>The OC target share once every one of <c>classes</c> has been paid in full.</summary>
+public class OcTargetStepDownDto
+{
+    public List<string> Classes { get; set; } = new();
+    public double TargetPct { get; set; }
 }
 
 /// <summary>

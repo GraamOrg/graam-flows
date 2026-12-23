@@ -596,6 +596,8 @@ public class WaterfallController : ControllerBase
                 Ysoc = YsocMapper.Map(ocTarget.Ysoc,
                     (dto.Tranches ?? new List<TrancheDto>()).Select(t => t.TrancheName), dto.DealName)
             };
+            deal.OcTargetConfig = OcTargetFormsMapper.Apply(deal.OcTargetConfig, ocTarget,
+                (dto.Tranches ?? new List<TrancheDto>()).Select(t => t.TrancheName), dto.DealName);
         }
 
         // Revolving / reinvesting collateral pool (graam-flows#48). Bound here;
