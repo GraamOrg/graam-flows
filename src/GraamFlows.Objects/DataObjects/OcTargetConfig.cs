@@ -6,6 +6,8 @@ namespace GraamFlows.Objects.DataObjects;
 /// - "max" (default): MAX(TargetPct * PoolBalance, FloorAmt)
 /// - "sum_of": TargetPct * PoolBalance + FloorAmt
 /// then at most CapAmt, less SubtractAmt, never below MinimumAmt; TargetPct is StepDown's once its classes are paid.
+/// PoolBalance is the balance the OC is measured on (the Adjusted Pool Balance on a YSOC deal), or the pool
+/// when TargetPctOfPool is set.
 /// </summary>
 public record OcTargetConfig
 {
@@ -93,6 +95,18 @@ public record OcTargetConfig
     public OcTargetStepDown? StepDown { get; init; }
 
     /// <summary>
+    /// When true, <see cref="TargetPct" /> is a share of the pool, not of the balance the
+    /// overcollateralization is measured on. They differ only on a YSOC deal, where the OC is the
+    /// Adjusted Pool Balance less the notes and a target that adds a share of the CURRENT POOL
+    /// balance to the YSOC ("the sum of (1) the yield supplement overcollateralization amount, plus
+    /// (2) 2.00% of the initial adjusted pool balance, plus (3) the excess, if any, of 1.50% of the
+    /// current pool balance over 0.25% of the initial adjusted pool balance") takes its share of the
+    /// pool before the YSOC is taken off. Default false. A share of the initial balance
+    /// (<see cref="UseInitialBalance" />) is unaffected.
+    /// </summary>
+    public bool TargetPctOfPool { get; init; }
+
+    /// <summary>
     /// Calculate target OC given a pool balance.
     /// </summary>
     public double CalculateTargetOc(double poolBalance) => CalculateTargetOc(poolBalance, poolBalance);
@@ -115,7 +129,9 @@ public record OcTargetConfig
             && poolBalance <= FullTurboPoolPct.Value * CutoffPoolBalance.Value)
             return ocBase;
 
-        var targetPoolBalance = UseInitialBalance ? InitialPoolBalance!.Value : ocBase;
+        var targetPoolBalance = UseInitialBalance ? InitialPoolBalance!.Value
+            : TargetPctOfPool ? poolBalance
+            : ocBase;
         var pct = steppedDown && StepDown != null ? StepDown.TargetPct : TargetPct;
 
         var target = FormulaType?.ToLowerInvariant() switch

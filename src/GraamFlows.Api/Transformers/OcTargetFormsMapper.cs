@@ -5,7 +5,7 @@ namespace GraamFlows.Api.Transformers;
 
 /// <summary>
 ///     Maps the optional forms of an <c>ocTarget</c> (<c>capAmt</c>, <c>subtractAmt</c>,
-///     <c>minimumAmt</c>, <c>afterPaidInFull</c>) onto <see cref="OcTargetConfig" />. Shared by the API controller and the
+///     <c>minimumAmt</c>, <c>afterPaidInFull</c>, <c>targetPctOfPool</c>) onto <see cref="OcTargetConfig" />. Shared by the API controller and the
 ///     CLI runner, as <see cref="YsocMapper" /> is, so neither drops one. A form that cannot be read is
 ///     refused, never run as if the deal had stated none.
 /// </summary>
@@ -46,7 +46,8 @@ public static class OcTargetFormsMapper
             SubtractAmt = dto.SubtractAmt ?? 0,
             MinimumAmt = dto.MinimumAmt,
             CapAmt = dto.CapAmt,
-            StepDown = stepDown
+            StepDown = stepDown,
+            TargetPctOfPool = dto.TargetPctOfPool ?? false
         };
     }
 }

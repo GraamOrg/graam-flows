@@ -76,6 +76,42 @@ public class OcTargetFormsTests
         c.CalculateTargetOc(10_000_000, 10_000_000).Should().BeApproximately(2_000_000, 1e-6);
     }
 
+    [Fact]
+    public void A_share_of_the_pool_reads_the_pool_not_the_adjusted_pool()
+    {
+        // A YSOC deal: 100M of pool, 90M of Adjusted Pool Balance.
+        var c = new OcTargetConfig { TargetPct = 0.015 };
+        c.CalculateTargetOc(100_000_000, 90_000_000).Should().BeApproximately(1_350_000, 1e-6);
+        (c with { TargetPctOfPool = true }).CalculateTargetOc(100_000_000, 90_000_000)
+            .Should().BeApproximately(1_500_000, 1e-6);
+        // Without a YSOC the two balances are one, so the flag changes nothing.
+        (c with { TargetPctOfPool = true }).CalculateTargetOc(90_000_000, 90_000_000)
+            .Should().Be(c.CalculateTargetOc(90_000_000, 90_000_000));
+        // A share of the initial balance is not a share of the current pool, flag or not.
+        (c with { TargetPctOfPool = true, InitialPoolBalance = 200_000_000 })
+            .CalculateTargetOc(100_000_000, 90_000_000).Should().BeApproximately(3_000_000, 1e-6);
+    }
+
+    [Fact]
+    public void The_greater_of_a_fixed_share_and_a_share_of_the_pool_over_a_constant()
+    {
+        // On top of the YSOC: 2.00% of a 100M initial adjusted pool, plus the excess of 1.50% of the
+        // current pool over 0.25% of the initial adjusted pool = the greater of 2.00% of it and
+        // 1.50% of the pool plus 1.75% of it.
+        var c = new OcTargetConfig
+        {
+            TargetPct = 0.015, TargetPctOfPool = true, FormulaType = "sum_of", FloorAmt = 1_750_000,
+            MinimumAmt = 2_000_000
+        };
+        c.CalculateTargetOc(80_000_000, 70_000_000).Should().BeApproximately(2_950_000, 1e-6);
+        c.CalculateTargetOc(10_000_000, 9_000_000).Should().BeApproximately(2_000_000, 1e-6,
+            "1.50% of 10M is below 0.25% of 100M, so the excess is zero");
+        // With no fixed share: the excess of 1.50% of the pool over 0.50% of a 100M initial pool.
+        var excessOnly = new OcTargetConfig { TargetPct = 0.015, TargetPctOfPool = true, SubtractAmt = 500_000 };
+        excessOnly.CalculateTargetOc(80_000_000, 70_000_000).Should().BeApproximately(700_000, 1e-6);
+        excessOnly.CalculateTargetOc(30_000_000, 27_000_000).Should().Be(0);
+    }
+
     /// <summary>100M pool repaying 2M a month, 750k of interest.</summary>
     private static CollateralCashflows Pool()
     {

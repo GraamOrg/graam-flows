@@ -65,6 +65,33 @@ public class YsocTests
     private static double Principal(TrancheCashflow r) => r.ScheduledPrincipal + r.UnscheduledPrincipal;
 
     [Fact]
+    public void A_target_share_of_the_pool_holds_the_notes_at_the_adjusted_pool_less_a_share_of_the_pool()
+    {
+        // Month 1 cannot turbo the notes all the way to target (the excess is 416,667), so read from
+        // month 2: the release holds the notes at the adjusted pool less 1% of the POOL, not less 1%
+        // of the adjusted pool as on the default.
+        var onPool = Rows(RunOn(Schedule(), targetPctOfPool: true), "A");
+        var onAdjusted = Rows(RunOn(Schedule(), targetPctOfPool: false), "A");
+
+        for (var i = 1; i < onPool.Count; i++)
+        {
+            var pool = 100_000_000 - 2_000_000.0 * (i + 1);
+            var adjusted = pool - (20_000_000 - 500_000.0 * (i + 1));
+            onPool[i].Balance.Should().BeApproximately(adjusted - 0.01 * pool, 1.0, $"period {i + 1}");
+            onAdjusted[i].Balance.Should().BeApproximately(0.99 * adjusted, 1.0, $"period {i + 1}");
+        }
+    }
+
+    private static DealCashflows RunOn(YsocSchedule ysoc, bool targetPctOfPool) =>
+        new TestDealBuilder()
+            .WithTranche("A", 80_000_000, 5.0, subOrder: 0)
+            .WithCertificateTranche()
+            .WithSequentialWaterfall("A")
+            .WithPayRule("ReleaseStruct", "SET_RELEASE_STRUCT(SEQ(SINGLE('Certificates')))")
+            .WithOcTarget(new OcTargetConfig { TargetPct = 0.01, Ysoc = ysoc, TargetPctOfPool = targetPctOfPool })
+            .BuildAndRun(Pool()).Cashflows;
+
+    [Fact]
     public void Without_a_YSOC_the_pool_above_the_notes_is_released()
     {
         var cert = Certificate(Run(null));
