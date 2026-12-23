@@ -3811,9 +3811,11 @@ public class ComposableStructure : BaseStructure
 
         var poolBalance = dynGroup.GetVariable("collat_balance");
         var noteBalance = dynGroup.Balance();
+        // A step-down's test reads the Adjusted Pool Balance on a YSOC deal, the pool otherwise.
+        var measured = OcBase(dynGroup, poolBalance);
 
         // Calculate deposit needed to reach target
-        var depositNeeded = reserve.DepositNeeded(poolBalance, noteBalance);
+        var depositNeeded = reserve.DepositNeeded(poolBalance, noteBalance, measured);
         // Nothing is deposited out of an overdraft (and the overdraft is not cancelled).
         var deposit = Math.Max(Math.Min(availableInterest, depositNeeded), 0);
 
@@ -3821,7 +3823,7 @@ public class ComposableStructure : BaseStructure
             reserve.Credit(deposit);
 
         // Release any excess above effective target back to available funds
-        var excess = reserve.ExcessBalance(poolBalance, noteBalance);
+        var excess = reserve.ExcessBalance(poolBalance, noteBalance, measured);
         if (excess > 0)
         {
             reserve.Debit(excess);

@@ -51,28 +51,32 @@ public class DynamicFundsAccount : DynamicClass
     /// <summary>
     /// Calculate effective target (applying note balance cap if configured)
     /// </summary>
-    public double EffectiveTarget(double currentPoolBalance, double noteBalance)
+    /// <remarks>
+    /// <paramref name="measuredBalance" /> is the balance a step-down's test reads (the Adjusted Pool
+    /// Balance on a YSOC deal); null reads the pool.
+    /// </remarks>
+    public double EffectiveTarget(double currentPoolBalance, double noteBalance, double? measuredBalance = null)
     {
         if (Config == null)
             return Math.Min(Tranche.OriginalBalance, noteBalance);
-        return Config.CalculateEffectiveTarget(currentPoolBalance, noteBalance);
+        return Config.CalculateEffectiveTarget(currentPoolBalance, noteBalance, measuredBalance ?? currentPoolBalance);
     }
 
     /// <summary>
     /// Calculate how much deposit is needed to reach target
     /// </summary>
-    public double DepositNeeded(double currentPoolBalance, double noteBalance)
+    public double DepositNeeded(double currentPoolBalance, double noteBalance, double? measuredBalance = null)
     {
-        var target = EffectiveTarget(currentPoolBalance, noteBalance);
+        var target = EffectiveTarget(currentPoolBalance, noteBalance, measuredBalance);
         return Math.Max(0, target - _accountBalance);
     }
 
     /// <summary>
     /// Calculate excess balance above effective target
     /// </summary>
-    public double ExcessBalance(double currentPoolBalance, double noteBalance)
+    public double ExcessBalance(double currentPoolBalance, double noteBalance, double? measuredBalance = null)
     {
-        var target = EffectiveTarget(currentPoolBalance, noteBalance);
+        var target = EffectiveTarget(currentPoolBalance, noteBalance, measuredBalance);
         return Math.Max(0, _accountBalance - target);
     }
 

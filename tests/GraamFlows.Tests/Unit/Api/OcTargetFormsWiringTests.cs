@@ -63,6 +63,7 @@ public class OcTargetFormsWiringTests
         var cfg = Build(reader, Dto(new OcTargetDto
         {
             TargetPct = 0.14, FloorAmt = 15_000, SubtractAmt = 10_000, MinimumAmt = 5_000, CapAmt = 50_000,
+            TargetPctOfPool = true,
             AfterPaidInFull = new OcTargetStepDownDto { Classes = new List<string> { "A2a", "A2b" }, TargetPct = 0.13 }
         })).OcTargetConfig!;
 
@@ -71,6 +72,7 @@ public class OcTargetFormsWiringTests
         cfg.CapAmt.Should().Be(50_000);
         cfg.StepDown!.Classes.Should().Equal("A2a", "A2b");
         cfg.StepDown.TargetPct.Should().Be(0.13);
+        cfg.TargetPctOfPool.Should().BeTrue();
     }
 
     [Theory]
@@ -83,6 +85,7 @@ public class OcTargetFormsWiringTests
         cfg.MinimumAmt.Should().BeNull();
         cfg.CapAmt.Should().BeNull();
         cfg.StepDown.Should().BeNull();
+        cfg.TargetPctOfPool.Should().BeFalse();
     }
 
     private static Action Apply(OcTargetDto dto) =>

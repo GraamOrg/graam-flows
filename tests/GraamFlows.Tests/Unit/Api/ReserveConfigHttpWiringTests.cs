@@ -23,7 +23,8 @@ public class ReserveConfigHttpWiringTests
     private const double Pool = 1_000_000;
 
     private static WaterfallRequest Request(double funded, ReserveAccountConfigDto? config,
-        double? balanceAtIssuance = Pool, bool sendExecutionOrder = true, bool declareDeposit = true)
+        double? balanceAtIssuance = Pool, bool sendExecutionOrder = true, bool declareDeposit = true,
+        double? ysoc = null)
     {
         var deal = new DealDto
         {
@@ -73,6 +74,27 @@ public class ReserveConfigHttpWiringTests
         };
         if (declareDeposit)
             deal.UnifiedWaterfall.Steps.Insert(5, new WaterfallStepDto { Type = "RESERVE_DEPOSIT" });
+        if (ysoc is { } y)
+        {
+            // A flat YSOC of `y` on an OC target of zero: the reserve's step-down then reads the
+            // Adjusted Pool Balance, the pool less `y`.
+            deal.UnifiedWaterfall.Steps.Insert(deal.UnifiedWaterfall.Steps.Count - 1, new WaterfallStepDto
+            {
+                Type = "EXCESS_TURBO", Structure = Seq("A"),
+                OcTarget = new OcTargetDto
+                {
+                    TargetPct = 0,
+                    Ysoc = new YsocDto
+                    {
+                        Schedule = Enumerable.Range(0, 102).Select(i => new YsocAmountDto
+                        {
+                            Month = Proj.AddMonths(i).ToString("yyyy-MM"), Amount = y
+                        }).ToList()
+                    }
+                }
+            });
+            deal.UnifiedWaterfall.ExecutionOrder?.Insert(deal.UnifiedWaterfall.ExecutionOrder.Count - 1, "EXCESS_TURBO");
+        }
 
         // Straight-line amortization over 100 months at a 5% pool rate over a 4% note: about
         // 830 of excess in the first month, so a deposit is visible well before the pool is gone.
@@ -153,6 +175,68 @@ public class ReserveConfigHttpWiringTests
         balances[49].Should().BeApproximately(0.01 * (Pool - 10_000.0 * 50), 0.01,
             "1% of the pool at the end of the 50th period");
     }
+
+    [Fact]
+    public void A_target_on_the_current_pool_does_not_fall_below_its_floor()
+    {
+        // The greater of 1% of the pool and 5,000 (0.5% of the cutoff pool).
+        var balances = ReserveBalances(Request(10_000, new ReserveAccountConfigDto
+        {
+            TargetPct = 0.01, TargetBase = "CurrentPoolBalance", CapAtNoteBalance = true, FloorAmt = 5_000
+        }));
+
+        balances[29].Should().BeApproximately(0.01 * (Pool - 10_000.0 * 30), 0.01,
+            "1% of a 700,000 pool is above the floor");
+        balances[79].Should().BeApproximately(5_000, 0.01,
+            "1% of a 200,000 pool is 2,000, below the 5,000 floor");
+        balances[^1].Should().BeApproximately(0, 0.01,
+            "with the notes retired the floor holds nothing back");
+    }
+
+    [Fact]
+    public void A_target_steps_down_once_the_pool_is_at_or_below_a_share_of_the_cutoff_pool()
+    {
+        // 1% of the cutoff pool while the pool is above 50% of it, 0.5% once it is at or below.
+        var balances = ReserveBalances(Request(10_000, new ReserveAccountConfigDto
+        {
+            TargetPct = 0.01, TargetBase = "CutoffPoolBalance", CutoffPoolBalance = Pool, CapAtNoteBalance = true,
+            StepDown = new ReserveStepDownDto { PoolPctAtOrBelow = 0.5, TargetPct = 0.005 }
+        }));
+
+        balances[48].Should().BeApproximately(10_000, 0.01, "the pool closes period 49 at 510,000");
+        balances[49].Should().BeApproximately(5_000, 0.01, "the pool closes period 50 at 500,000");
+    }
+
+    [Fact]
+    public void On_a_YSOC_deal_the_step_down_reads_the_adjusted_pool()
+    {
+        // A 200,000 YSOC: the Adjusted Pool Balance opens at 800,000 (the cutoff base) and is at
+        // half of it once the pool is at 600,000, twenty periods before the pool itself is.
+        var balances = ReserveBalances(Request(8_000, new ReserveAccountConfigDto
+        {
+            TargetPct = 0.01, TargetBase = "CutoffPoolBalance", CutoffPoolBalance = 800_000, CapAtNoteBalance = true,
+            StepDown = new ReserveStepDownDto { PoolPctAtOrBelow = 0.5, TargetPct = 0.005 }
+        }, ysoc: 200_000));
+
+        balances[38].Should().BeApproximately(8_000, 0.01, "an adjusted pool of 410,000");
+        balances[39].Should().BeApproximately(4_000, 0.01, "an adjusted pool of 400,000");
+    }
+
+    public static IEnumerable<object[]> ConfigsThatCannotBeRead => new List<object[]>
+    {
+        new object[] { new ReserveAccountConfigDto { TargetPct = 0.01, CutoffPoolBalance = Pool, FloorAmt = -1 }, "*floorAmt*" },
+        new object[] { new ReserveAccountConfigDto { TargetPct = 0.01, CutoffPoolBalance = Pool,
+            StepDown = new ReserveStepDownDto { PoolPctAtOrBelow = 50, TargetPct = 0.005 } }, "*poolPctAtOrBelow*" },
+        new object[] { new ReserveAccountConfigDto { TargetPct = 0.01, CutoffPoolBalance = Pool,
+            StepDown = new ReserveStepDownDto { PoolPctAtOrBelow = 0.5 } }, "*stepDown.targetPct*" },
+        new object[] { new ReserveAccountConfigDto { TargetPct = 0.01, TargetBase = "CurrentPoolBalance",
+            StepDown = new ReserveStepDownDto { PoolPctAtOrBelow = 0.5, TargetPct = 0.005 } }, "*needs a cutoffPoolBalance*" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ConfigsThatCannotBeRead))]
+    public void A_floor_or_step_down_that_cannot_be_read_is_refused(ReserveAccountConfigDto config, string message) =>
+        config.Invoking(c => c.ToConfig(null)).Should().Throw<InvalidOperationException>().WithMessage(message);
 
     [Fact]
     public void A_cutoff_balance_left_out_falls_back_to_the_balance_at_issuance()
@@ -266,7 +350,8 @@ public class ReserveConfigHttpWiringTests
         var request = Request(5_000, new ReserveAccountConfigDto
         {
             TargetPct = 0.02, TargetBase = "CurrentPoolBalance", CutoffPoolBalance = 123_000,
-            CapAtNoteBalance = false
+            CapAtNoteBalance = false, FloorAmt = 615,
+            StepDown = new ReserveStepDownDto { PoolPctAtOrBelow = 0.5, TargetPct = 0.01 }
         });
         var deal = (IDeal)m!.Invoke(null, new object?[] { request.Deal, Proj, null })!;
 
@@ -274,7 +359,8 @@ public class ReserveConfigHttpWiringTests
             new ReserveAccountConfig
             {
                 TargetPct = 0.02, TargetBase = "CurrentPoolBalance", CutoffPoolBalance = 123_000,
-                CapAtNoteBalance = false
+                CapAtNoteBalance = false, FloorAmt = 615,
+                StepDown = new ReserveStepDown { PoolPctAtOrBelow = 0.5, TargetPct = 0.01 }
             });
     }
 }

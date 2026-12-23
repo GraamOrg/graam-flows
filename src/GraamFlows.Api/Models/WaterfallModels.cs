@@ -511,6 +511,13 @@ public class OcTargetDto
     /// opens the period with no balance), as the YSOC's own switch reads it.
     /// </summary>
     public OcTargetStepDownDto? AfterPaidInFull { get; set; }
+
+    /// <summary>
+    /// Optional: true when <see cref="TargetPct" /> is a share of the pool, not of the Adjusted Pool
+    /// Balance, on a YSOC deal ("the excess of 1.50% of the current pool balance over ..."). Absent
+    /// or false: the share is of the balance the OC is measured on, as before.
+    /// </summary>
+    public bool? TargetPctOfPool { get; set; }
 }
 
 /// <summary>The OC target share once every one of <c>classes</c> has been paid in full.</summary>
@@ -753,6 +760,21 @@ public class ReserveAccountConfigDto
     public bool? CapAtNoteBalance { get; set; }
 
     /// <summary>
+    ///     Optional: the least the target is, in dollars, before the cap at the notes ("the greater
+    ///     of 1.50% of the pool balance ... and 0.50% of the initial pool balance"). Zero or more.
+    /// </summary>
+    public double? FloorAmt { get; set; }
+
+    /// <summary>
+    ///     Optional: a second share in force on a Payment Date when the balance the
+    ///     overcollateralization is measured on (the Adjusted Pool Balance on a YSOC deal, else the
+    ///     pool) is at or below a share of <see cref="CutoffPoolBalance" /> ("if the Adjusted Pool
+    ///     Balance ... is (i) greater than 50% of the Adjusted Pool Balance with respect to the
+    ///     Closing Date, 1.00% of [it], or (ii) less than or equal to 50% ..., 0.50%").
+    /// </summary>
+    public ReserveStepDownDto? StepDown { get; set; }
+
+    /// <summary>
     ///     The domain config, or null when this one states no target. One mapping because
     ///     `BuildDeal` exists twice, in `WaterfallController` and the CLI's `WaterfallRunner`,
     ///     and this field once reached only the CLI: the HTTP path ran every reserve on the
@@ -773,14 +795,47 @@ public class ReserveAccountConfigDto
         if (targetBase == "CutoffPoolBalance" && cutoff <= 0)
             return null;
 
+        if (FloorAmt is { } floor && (double.IsNaN(floor) || floor < 0))
+            throw new InvalidOperationException(
+                $"reserveConfig.floorAmt is {floor}. It is the least the reserve's target is, in dollars: zero or more.");
+
+        ReserveStepDown? stepDown = null;
+        if (StepDown != null)
+        {
+            if (cutoff <= 0)
+                throw new InvalidOperationException(
+                    "reserveConfig.stepDown needs a cutoffPoolBalance: its test is a share of it.");
+            if (StepDown.PoolPctAtOrBelow is not { } at || double.IsNaN(at) || at <= 0 || at > 1)
+                throw new InvalidOperationException(
+                    $"reserveConfig.stepDown.poolPctAtOrBelow is {StepDown.PoolPctAtOrBelow}. It is the share of " +
+                    "the cutoff balance (0.5 = 50%) at or below which the second share is in force: above 0, at most 1.");
+            if (StepDown.TargetPct is not { } pct || double.IsNaN(pct) || pct < 0 || pct > 1)
+                throw new InvalidOperationException(
+                    $"reserveConfig.stepDown.targetPct is {StepDown.TargetPct}. A share is a fraction from 0 to 1 " +
+                    "(0.005 = 0.50%).");
+            stepDown = new ReserveStepDown { PoolPctAtOrBelow = at, TargetPct = pct };
+        }
+
         return new ReserveAccountConfig
         {
             TargetPct = targetPct,
             TargetBase = targetBase,
             CutoffPoolBalance = cutoff,
-            CapAtNoteBalance = CapAtNoteBalance ?? true
+            CapAtNoteBalance = CapAtNoteBalance ?? true,
+            FloorAmt = FloorAmt,
+            StepDown = stepDown
         };
     }
+}
+
+/// <summary>The reserve's second share and the pool level that brings it in.</summary>
+public class ReserveStepDownDto
+{
+    /// <summary>The share of the cutoff balance (0.5 = 50%) at or below which <see cref="TargetPct" /> applies.</summary>
+    public double? PoolPctAtOrBelow { get; set; }
+
+    /// <summary>The target share in force then (0.005 = 0.50%).</summary>
+    public double? TargetPct { get; set; }
 }
 
 public class DealStructureDto
