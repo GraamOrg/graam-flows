@@ -1705,6 +1705,8 @@ public class ComposableStructure : BaseStructure
         // Read before any of the period's payments, so a class "paid in full" was paid on an
         // earlier Payment Date, as the switch to a deal's second schedule is worded.
         dynGroup.SetVariable("ysoc_amount", YsocAmount(deal, dynGroup, adjPeriodCf.CashflowDate));
+        // The same reading for an OC target that steps down once named classes are paid in full.
+        dynGroup.SetVariable("oc_stepped_down", OcSteppedDown(deal, dynGroup) ? 1 : 0);
 
         // Start reserve period tracking at beginning of waterfall (before any draws)
         dynGroup.FundsAccount?.StartPeriod();
@@ -3484,6 +3486,26 @@ public class ComposableStructure : BaseStructure
     }
 
     /// <summary>
+    ///     Whether the OC target's step-down is in force: every class it names opens the period with
+    ///     no balance, so it was paid in full on an earlier Payment Date.
+    /// </summary>
+    private static bool OcSteppedDown(IDeal deal, DynamicGroup dynGroup)
+    {
+        var stepDown = deal.OcTargetConfig?.StepDown;
+        if (stepDown == null)
+            return false;
+        return stepDown.Classes.All(name =>
+        {
+            var dc = dynGroup.DynamicClasses.FirstOrDefault(c =>
+                string.Equals(c.Tranche.TrancheName, name, StringComparison.OrdinalIgnoreCase));
+            if (dc == null)
+                throw new DealModelingException(deal.DealName,
+                    $"The OC target steps down once {name} is paid in full, and the deal has no class {name}.");
+            return dc.Balance <= 0.005;
+        });
+    }
+
+    /// <summary>
     ///     The balance the overcollateralization is measured on: the Adjusted Pool Balance, the pool
     ///     less the period's YSOC, never below zero. Without a YSOC it is the pool.
     /// </summary>
@@ -3509,7 +3531,8 @@ public class ComposableStructure : BaseStructure
         var projectedOc = ocBase - projectedNoteBalance;
 
         // Calculate target OC using the configured formula
-        var targetOc = ocConfig.CalculateTargetOc(poolBalance, ocBase);
+        var targetOc = ocConfig.CalculateTargetOc(poolBalance, ocBase,
+            ocConfig.StepDown != null && dynGroup.GetVariable("oc_stepped_down") > 0.5);
 
         // If projected OC exceeds target, release the excess
         if (projectedOc > targetOc)
@@ -3585,7 +3608,8 @@ public class ComposableStructure : BaseStructure
         var currentOc = ocBase - noteBalance;
 
         // Calculate target OC using the configured formula
-        var targetOc = ocConfig.CalculateTargetOc(poolBalance, ocBase);
+        var targetOc = ocConfig.CalculateTargetOc(poolBalance, ocBase,
+            ocConfig.StepDown != null && dynGroup.GetVariable("oc_stepped_down") > 0.5);
 
         // Check if we have a pre-calculated OC release amount (from principal allocation)
         var ocReleaseAmount = dynGroup.GetVariable("oc_release_amount");
@@ -3645,7 +3669,8 @@ public class ComposableStructure : BaseStructure
         var poolBalance = dynGroup.GetVariable("collat_balance");
         var ocBase = OcBase(dynGroup, poolBalance);
         var currentOc = ocBase - dynGroup.Balance();
-        var targetOc = ocConfig.CalculateTargetOc(poolBalance, ocBase);
+        var targetOc = ocConfig.CalculateTargetOc(poolBalance, ocBase,
+            ocConfig.StepDown != null && dynGroup.GetVariable("oc_stepped_down") > 0.5);
         var release = Math.Max(dynGroup.GetVariable("oc_release_amount"), 0);
 
         if (release <= 0 && currentOc < targetOc && availableInterest > 0)
