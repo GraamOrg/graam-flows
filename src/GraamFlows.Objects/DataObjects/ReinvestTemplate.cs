@@ -70,6 +70,14 @@ public record ReinvestTemplate
     /// <summary>Term to maturity in months.</summary>
     public int TermMonths { get; init; }
 
+    /// <summary>
+    ///     Months the bought collateral has already run when it is bought (0, the default: new).
+    ///     A pool bought seasoned amortizes over <see cref="TermMonths" /> less its age, and under
+    ///     ABS prepayment it prepays at the ABS rate of its own age (an auto revolving trust's
+    ///     "subsequent pool ... original term to maturity of 69 months and an age of one month").
+    /// </summary>
+    public int AgeMonths { get; init; }
+
     /// <summary>Servicing fee (annual %).</summary>
     public double ServiceFee { get; init; }
 

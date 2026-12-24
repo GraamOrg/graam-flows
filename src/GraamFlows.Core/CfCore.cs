@@ -796,6 +796,7 @@ public class CfCore
             if (cohortStart >= horizon) continue;
 
             var cohortAssets = new List<IAsset>();
+            var cohortTemplates = new List<ReinvestTemplate>();
             var byTemplate = new List<ReinvestmentTemplatePurchase>();
             var totalFace = 0.0;
             var cashSpent = 0.0;
@@ -809,6 +810,7 @@ public class CfCore
                 totalFace += face;
                 cashSpent += cash;
                 cohortAssets.Add(BuildReinvestAsset(template, face, date, rateProvider, seq++));
+                cohortTemplates.Add(template);
                 byTemplate.Add(new ReinvestmentTemplatePurchase
                 {
                     TemplateIndex = ti, CashSpent = cash, FaceBought = face, Price = template.EffectivePrice
@@ -871,7 +873,8 @@ public class CfCore
             var cohortEndAbsT = startTime + horizon - 1;
 
             var assetData = new AssetDataArrays(cohortAssets);
-            var m = BuildReinvestAssumptionMatrices(reinvestAssumps, cohortAssets.Count, cohortPeriods, cohortStartAbsT);
+            var m = BuildReinvestAssumptionMatrices(reinvestAssumps, cohortAssets.Count, cohortPeriods, cohortStartAbsT,
+                cohortTemplates.Select(ct => ct.AgeMonths).ToArray());
             // A quarterly template's cohort prepays and defaults on its payment rows. The matrices
             // share one row across the cohort, so a row is copied before it is concentrated.
             for (var ai = 0; ai < cohortAssets.Count; ai++)
@@ -991,8 +994,24 @@ public class CfCore
                 couponPct = Math.Max(couponPct, lifeFloor);
         }
 
+        // A seasoned level-pay purchase pays its purchase balance off over the payments it has left
+        // ("the level scheduled monthly payments for the subsequent hypothetical pools is based on the
+        // aggregate principal balance, annual percentage rate and remaining term to maturity as of
+        // each subsequent cutoff date"). The amortizer's level payment is the original balance over
+        // the whole term, so a seasoned purchase states its payment. New collateral is unchanged.
+        var debtService = 0.0;
+        if (t.AgeMonths > 0 && t.AmortizationType == AmortizationType.Amortizing)
+        {
+            var perYear = t.PaymentFrequency > 0 ? t.PaymentFrequency : 12;
+            var left = (t.TermMonths - t.AgeMonths) / (12 / perYear);
+            var r = couponPct / (perYear * 100.0);
+            var pmt = left <= 0 ? face : r <= 0 ? face / left : face * r / (1 - Math.Pow(1 + r, -left));
+            debtService = Math.Round(pmt * 100.0) / 100.0;
+        }
+
         return new Asset
         {
+            DebtService = debtService,
             AssetName = $"REINVEST_{originationDate:yyyyMM}_{seq}",
             AssetId = $"REINVEST_{originationDate:yyyyMMdd}_{seq}",
             InterestRateType = InterestRateType.FRM,
@@ -1001,7 +1020,9 @@ public class CfCore
             // Bought collateral pays on its purchase calendar: first payment one period after it.
             PaymentFrequency = t.PaymentFrequency,
             FirstPaymentAbsT = DateUtil.CalcAbsT(originationDate) + PaymentSchedule.MonthsBetween(t.PaymentFrequency),
-            OriginalDate = originationDate,
+            // A seasoned purchase originated AgeMonths before it was bought: its remaining term
+            // and its ABS prepayment are read from that age.
+            OriginalDate = originationDate.AddMonths(-t.AgeMonths),
             OriginalBalance = face,
             CurrentBalance = face,
             BalanceAtIssuance = face,
@@ -1028,15 +1049,16 @@ public class CfCore
     ///     carry no forbearance).
     /// </summary>
     private static ReinvestMatrices BuildReinvestAssumptionMatrices(
-        IAssetAssumptions aa, int assetCount, int periods, int startAbsT)
+        IAssetAssumptions aa, int assetCount, int periods, int startAbsT, int[]? ages = null)
     {
         var prepayType = aa?.PrepaymentType ?? PrepaymentTypeEnum.CPR;
         var defaultType = aa?.DefaultType ?? DefaultTypeEnum.CDR;
 
-        // SMM is already-monthly; CPR/ABS de-annualize (ABS not fully
-        // supported for reinvested collateral in v1 — treated CPR-style). PSA
-        // ramps from the cohort's purchase: every cohort asset is age 1 in its
-        // first row.
+        // SMM is already-monthly; CPR de-annualizes. PSA ramps from the cohort's purchase: every
+        // cohort asset is age 1 in its first row. ABS is a share of each cohort's purchase balance,
+        // turned into SMM at the cohort's own age as the base pool's is (the cohort's age when
+        // bought, then one more each row) — it was treated CPR-style, which prepays a bought pool
+        // at a level hazard instead of a rising one.
         var smmRow = prepayType == PrepaymentTypeEnum.PSA
             ? PsaRamp.MonthlyHazards(aa?.Prepayment, periods, startAbsT, 1)
             : BuildAssumptionArray(aa?.Prepayment, periods, startAbsT,
@@ -1063,8 +1085,21 @@ public class CfCore
             return m;
         }
 
+        var smmMatrix = Rep(smmRow);
+        if (prepayType == PrepaymentTypeEnum.ABS)
+        {
+            var absRows = new Dictionary<int, double[]>();
+            for (var i = 0; i < assetCount; i++)
+            {
+                var age = ages != null && i < ages.Length ? ages[i] : 0;
+                if (!absRows.TryGetValue(age, out var row))
+                    absRows[age] = row = BuildAbsAssumptionArray(aa?.Prepayment, periods, startAbsT, age);
+                smmMatrix[i] = row;
+            }
+        }
+
         return new ReinvestMatrices(
-            Rep(smmRow), Rep(mdrRow), Rep(sevRow), Rep(delRow),
+            smmMatrix, Rep(mdrRow), Rep(sevRow), Rep(delRow),
             Rep(delAdvIntRow), Rep(delAdvPrinRow),
             Rep(zeroRow), Rep(zeroRow), Rep(zeroRow));
     }
