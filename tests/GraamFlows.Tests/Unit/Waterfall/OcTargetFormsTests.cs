@@ -160,6 +160,27 @@ public class OcTargetFormsTests
     }
 
     [Fact]
+    public void The_target_steps_up_for_periods_dated_after_a_date()
+    {
+        // 10% "during the revolving period", 25% after it: periods dated after month 2 are on 25%.
+        var low = A2(new OcTargetConfig { TargetPct = 0.10 });
+        var high = A2(new OcTargetConfig { TargetPct = 0.25 });
+        var stepped = A2(new OcTargetConfig
+        {
+            TargetPct = 0.10, StepDown = new OcTargetStepDown { AfterDate = FirstPay.AddMonths(2), TargetPct = 0.25 }
+        });
+
+        // Months 0..2 (dated on or before the date) are on 10%: the same as never stepping.
+        for (var i = 0; i <= 2; i++)
+            stepped[i].Balance.Should().BeApproximately(low[i].Balance, 0.01);
+        // From month 3 the target is 25%: the OC stands below it, so the excess turbo-pays A2 (the 10%
+        // deal pays it nothing), by what the 25% deal pays in its first month from the same A2.
+        (stepped[2].Balance - stepped[3].Balance).Should().BeApproximately(78_000_000 - high[0].Balance, 0.01);
+        (low[2].Balance - low[3].Balance).Should().Be(0);
+        stepped[5].Balance.Should().BeLessThan(stepped[3].Balance - 1_000_000);
+    }
+
+    [Fact]
     public void A_step_down_on_a_class_the_deal_does_not_have_is_refused()
     {
         var act = () => A2(new OcTargetConfig

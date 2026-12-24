@@ -539,6 +539,13 @@ public class OcTargetDto
     public OcTargetStepDownDto? AfterPaidInFull { get; set; }
 
     /// <summary>
+    /// Optional: the <see cref="TargetPct" /> in force for every period whose collateral is dated
+    /// after <c>date</c> ("X% of the initial pool balance during the revolving period ... Y% during
+    /// the amortization period"). Not with <see cref="AfterPaidInFull" />.
+    /// </summary>
+    public OcTargetDateStepDto? AfterDate { get; set; }
+
+    /// <summary>
     /// Optional: true when <see cref="TargetPct" /> is a share of the pool, not of the Adjusted Pool
     /// Balance, on a YSOC deal ("the excess of 1.50% of the current pool balance over ..."). Absent
     /// or false: the share is of the balance the OC is measured on, as before.
@@ -550,6 +557,13 @@ public class OcTargetDto
 public class OcTargetStepDownDto
 {
     public List<string> Classes { get; set; } = new();
+    public double TargetPct { get; set; }
+}
+
+/// <summary>The OC target share for every period whose collateral is dated after <c>date</c>.</summary>
+public class OcTargetDateStepDto
+{
+    public DateTime? Date { get; set; }
     public double TargetPct { get; set; }
 }
 

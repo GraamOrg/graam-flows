@@ -5,7 +5,7 @@ namespace GraamFlows.Api.Transformers;
 
 /// <summary>
 ///     Maps the optional forms of an <c>ocTarget</c> (<c>capAmt</c>, <c>subtractAmt</c>,
-///     <c>minimumAmt</c>, <c>afterPaidInFull</c>, <c>targetPctOfPool</c>) onto <see cref="OcTargetConfig" />. Shared by the API controller and the
+///     <c>minimumAmt</c>, <c>afterPaidInFull</c>, <c>afterDate</c>, <c>targetPctOfPool</c>) onto <see cref="OcTargetConfig" />. Shared by the API controller and the
 ///     CLI runner, as <see cref="YsocMapper" /> is, so neither drops one. A form that cannot be read is
 ///     refused, never run as if the deal had stated none.
 /// </summary>
@@ -39,6 +39,18 @@ public static class OcTargetFormsMapper
             if (double.IsNaN(pct) || pct < 0 || pct > 1)
                 Fail($"afterPaidInFull.targetPct is {pct}. A target share is a fraction from 0 to 1 (0.13 = 13%).");
             stepDown = new OcTargetStepDown { Classes = classes, TargetPct = pct };
+        }
+
+        if (dto.AfterDate != null)
+        {
+            if (stepDown != null)
+                Fail("afterDate and afterPaidInFull are both stated. The target steps on one or the other.");
+            if (dto.AfterDate.Date == null)
+                Fail("afterDate has no date. Name the date after which the share applies.");
+            var pct = dto.AfterDate.TargetPct;
+            if (double.IsNaN(pct) || pct < 0 || pct > 1)
+                Fail($"afterDate.targetPct is {pct}. A target share is a fraction from 0 to 1 (0.0225 = 2.25%).");
+            stepDown = new OcTargetStepDown { AfterDate = dto.AfterDate.Date, TargetPct = pct };
         }
 
         return config with

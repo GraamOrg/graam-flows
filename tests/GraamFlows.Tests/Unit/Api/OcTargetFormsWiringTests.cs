@@ -88,6 +88,41 @@ public class OcTargetFormsWiringTests
         cfg.TargetPctOfPool.Should().BeFalse();
     }
 
+    [Theory]
+    [MemberData(nameof(Readers))]
+    public void EveryReaderCarriesAStepOnADate(Type reader)
+    {
+        var cfg = Build(reader, Dto(new OcTargetDto
+        {
+            TargetPct = 0.0075, UseInitialBalance = true, CutoffBalance = 1_000_000,
+            AfterDate = new OcTargetDateStepDto { Date = new DateTime(2016, 9, 30), TargetPct = 0.0225 }
+        })).OcTargetConfig!;
+
+        cfg.StepDown!.AfterDate.Should().Be(new DateTime(2016, 9, 30));
+        cfg.StepDown.Classes.Should().BeEmpty();
+        cfg.StepDown.TargetPct.Should().Be(0.0225);
+    }
+
+    [Fact]
+    public void AStepOnADateWithAStepOnClassesIsRefused() =>
+        Apply(new OcTargetDto
+        {
+            AfterPaidInFull = new OcTargetStepDownDto { Classes = new List<string> { "A1" }, TargetPct = 0.13 },
+            AfterDate = new OcTargetDateStepDto { Date = new DateTime(2016, 9, 30), TargetPct = 0.0225 }
+        }).Should().Throw<InvalidOperationException>().WithMessage("*both stated*");
+
+    [Fact]
+    public void AStepOnNoDateIsRefused() =>
+        Apply(new OcTargetDto { AfterDate = new OcTargetDateStepDto { TargetPct = 0.0225 } })
+            .Should().Throw<InvalidOperationException>().WithMessage("*afterDate has no date*");
+
+    [Theory]
+    [InlineData(2.25)]
+    [InlineData(-0.01)]
+    public void AStepOnADateShareOutsideZeroToOneIsRefused(double pct) =>
+        Apply(new OcTargetDto { AfterDate = new OcTargetDateStepDto { Date = new DateTime(2016, 9, 30), TargetPct = pct } })
+            .Should().Throw<InvalidOperationException>().WithMessage("*a fraction from 0 to 1*");
+
     private static Action Apply(OcTargetDto dto) =>
         () => OcTargetFormsMapper.Apply(new OcTargetConfig(), dto, new[] { "A1", "A2a", "A2b" }, "d");
 
