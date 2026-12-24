@@ -54,6 +54,12 @@ public interface IDeal : IPayRuleAssemblyStore
     IList<string> PooledInterestGroups { get; }
 
     /// <summary>
+    /// Each collateral group's own first Payment Date, by group number, for a deal whose groups
+    /// start in different months (graam-flows#255). Empty: every group starts on the deal's, as before.
+    /// </summary>
+    IReadOnlyDictionary<string, DateTime> GroupFirstPayDates { get; }
+
+    /// <summary>
     /// Date from which collateral cashflows participate in distributions. Null keeps the
     /// derived boundary (first-of-month of the first tranche's FirstPayDate), so an
     /// existing caller is unaffected.

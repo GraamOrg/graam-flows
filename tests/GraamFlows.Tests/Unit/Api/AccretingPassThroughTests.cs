@@ -110,6 +110,26 @@ public class AccretingPassThroughTests
     }
 
     [Fact]
+    public void A_group_that_starts_a_month_later_is_paid_the_same_a_month_later()
+    {
+        var cash = new[] { 2.0, 50.0, 3.0, 1e9 };
+        var asBefore = Ok(Request(Collateral(cash)));
+        var request = Request(Collateral(cash));
+        request.Deal.GroupFirstPayDates = new() { ["1"] = FirstPayDate.AddMonths(1) };
+        foreach (var t in request.Deal.Tranches)
+            (t.FirstPayDate, t.FirstSettleDate) = (null, null);
+        var late = Ok(request);
+
+        foreach (var name in new[] { "A", "IO" })
+        {
+            late.TrancheCashflows[name].Select(c => c.CashflowDate).Should()
+                .Equal(asBefore.TrancheCashflows[name].Select(c => c.CashflowDate.AddMonths(1)));
+            late.TrancheCashflows[name].Select(c => (c.Balance, c.Interest, c.AccumInterestShortfall)).Should()
+                .Equal(asBefore.TrancheCashflows[name].Select(c => (c.Balance, c.Interest, c.AccumInterestShortfall)));
+        }
+    }
+
+    [Fact]
     public void An_excess_month_pays_principal_pro_rata_with_the_deferred_interest_and_the_deferred_interest_last()
     {
         var r = Ok(Request(Collateral(2.0, 50.0)));

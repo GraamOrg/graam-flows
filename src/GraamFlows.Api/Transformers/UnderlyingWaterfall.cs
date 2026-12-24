@@ -200,6 +200,10 @@ public static class UnderlyingWaterfall
                         $"Deal {deal.DealName}: group {groupNum} states an underlying deal with no name or no classes.");
                 var name = u.Deal.DealName;
                 var where = $"Deal {deal.DealName}: group {groupNum}'s underlying {name}";
+                if (u.Deal.GroupFirstPayDates is { Count: > 0 })
+                    throw new InvalidOperationException(
+                        $"{where} states groupFirstPayDates. An underlying deal's class cashflows are passed up one " +
+                        "collateral month to one Payment Date; one whose groups start in different months is not supported.");
                 if (path.Contains(name, StringComparer.Ordinal))
                     throw new InvalidOperationException(
                         $"Deal {deal.DealName}: group {groupNum}'s underlying chain returns to {name} " +

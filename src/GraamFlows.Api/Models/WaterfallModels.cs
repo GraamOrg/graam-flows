@@ -301,6 +301,29 @@ public class DealDto
     public DateTime? CollateralAccrualStartDate { get; set; }
 
     /// <summary>
+    ///     Each collateral group's own first Payment Date, for a deal whose groups start in different
+    ///     months ("beginning in June 2026 or, solely with respect to a Group 1 Class, July 2026"):
+    ///     <c>{"1": "2026-07-15", "2": "2026-06-15"}</c>. Every group the collateral carries is stated.
+    ///     Absent or empty, every group starts on the deal's, as before.
+    ///
+    ///     The groups' rows are posted as they are projected, all from one month. Under the default
+    ///     <see cref="FirstPeriodCollateralPolicy" /> (Align) a group's first month of collateral funds its
+    ///     own first Payment Date, its second the next, so a group that starts a month later pays each
+    ///     month's collections a month later; its classes' first accrual is held to one month before
+    ///     their first Payment Date. Fold and Drop apply up to the group's own first month. A class
+    ///     states a <see cref="TrancheDto.FirstPayDate" /> in its group's month, or none and takes the
+    ///     group's date. The payment delay a class is priced at is still the caller's
+    ///     (<see cref="WaterfallPricingDto.PayDelay" />): 44 days, not 14, for a class paid on the 15th
+    ///     that accrues over the second preceding month.
+    ///
+    ///     Refused: a class paid by, or following, groups that start in different months; a deal that
+    ///     does not pay monthly; <see cref="CollateralAccrualStartDate" /> or <see cref="Reinvestment" />
+    ///     beside it; and an underlying deal (<see cref="UnderlyingDealDto" />) that states it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, DateTime>? GroupFirstPayDates { get; set; }
+
+    /// <summary>
     /// What to do with collateral periods dated before the first distribution:
     /// "Align" (re-date them onto the pay schedule, folding whatever that cannot reach —
     /// the historical behaviour, and THE DEFAULT when omitted), "Fold" (accumulate them

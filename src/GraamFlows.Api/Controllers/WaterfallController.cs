@@ -707,6 +707,9 @@ public class WaterfallController : ControllerBase
         // Calculate balance at issuance (use provided value or sum from tranches)
         deal.BalanceAtIssuance = dto.BalanceAtIssuance ?? deal.Tranches.Sum(t => t.OriginalBalance);
 
+        // Groups that start in their own months; reads the classes, structures and expenses built above.
+        GroupFirstPayDatesMapper.Apply(dto, deal);
+
         // Formulas are interpreted against a plain RulesHost instance; nothing is compiled.
         return deal;
     }
