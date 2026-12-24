@@ -456,6 +456,9 @@ public class ReinvestTemplateDto
     /// <summary>Term to maturity in months.</summary>
     public int TermMonths { get; set; }
 
+    /// <summary>Months the bought collateral has already run when bought (default 0: new).</summary>
+    public int AgeMonths { get; set; }
+
     /// <summary>Servicing fee (annual %).</summary>
     public double ServiceFee { get; set; }
 }

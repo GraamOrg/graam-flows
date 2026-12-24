@@ -47,6 +47,7 @@ public static class ReinvestmentConfigMapper
                 IndexFloor = t.IndexFloor,
                 LifeFloor = t.LifeFloor,
                 TermMonths = t.TermMonths,
+                AgeMonths = t.AgeMonths,
                 ServiceFee = t.ServiceFee
             })
             .ToList();

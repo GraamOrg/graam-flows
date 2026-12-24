@@ -175,6 +175,9 @@ public record ReinvestmentConfig
         {
             if (t.AllocationPct < 0)
                 throw new InvalidOperationException($"{ctx} template allocationPct must be non-negative");
+            if (t.AgeMonths < 0 || (t.AgeMonths > 0 && t.AgeMonths >= t.TermMonths))
+                throw new InvalidOperationException(
+                    $"{ctx} template ageMonths must be at least 0 and less than termMonths (got {t.AgeMonths} of {t.TermMonths})");
             allocSum += t.AllocationPct;
         }
 
