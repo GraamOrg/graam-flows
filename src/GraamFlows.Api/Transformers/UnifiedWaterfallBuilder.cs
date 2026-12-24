@@ -255,7 +255,9 @@ public static class UnifiedWaterfallBuilder
                 throw new InvalidOperationException(
                     $"An ACCRUAL step names '{step.Tranche}', an interest-only class. An accrual class " +
                     "carries a principal balance that its interest is added to.");
-            if (step.Structure == null)
+            if (step.Rules is { Count: > 0 })
+                ValidateAccrualRules(step);
+            else if (step.Structure == null)
                 throw new InvalidOperationException(
                     $"The ACCRUAL step for '{step.Tranche}' states no structure. State the classes its " +
                     "Accrual Amount is paid to, in order (e.g. SEQ of the accretion-directed class, then " +
@@ -270,6 +272,32 @@ public static class UnifiedWaterfallBuilder
 
     /// <summary>The pay sources a tranche may state (<see cref="TrancheDto.PayFrom" />).</summary>
     private static readonly string[] StatablePayFrom = { "Sequential", "Notional", "ExcessServicing", "Exchange" };
+
+    /// <summary>
+    ///     The rules of an ACCRUAL step (graam-flows#259): the Accrual Amount's order of payment by
+    ///     the period's triggers, as a PRINCIPAL step's are. Each names its classes, and the last has
+    ///     no "when": a period no rule matched would otherwise pay through the structure an earlier
+    ///     period left, with no error. Refused beside a "structure", which would never be paid.
+    /// </summary>
+    private static void ValidateAccrualRules(WaterfallStepDto step)
+    {
+        if (step.Structure != null)
+            throw new InvalidOperationException(
+                $"The ACCRUAL step for '{step.Tranche}' states both a structure and rules. State one: " +
+                "the order paid when no rule's condition is met is the last rule, with no \"when\".");
+        var rules = step.Rules!;
+        if (rules.Any(r => r.Structure == null || !ExtractTrancheOrder(r.Structure).Any()))
+            throw new InvalidOperationException(
+                $"A rule of the ACCRUAL step for '{step.Tranche}' names no classes in its structure. " +
+                "State the classes its Accrual Amount is paid to, in order.");
+        if (rules.Take(rules.Count - 1).Any(r => !HasCondition(r)) || HasCondition(rules[^1]))
+            throw new InvalidOperationException(
+                $"The rules of the ACCRUAL step for '{step.Tranche}' must each state a \"when\", but for " +
+                "the last, which states none and is paid when no other rule's condition is met.");
+    }
+
+    private static bool HasCondition(WaterfallRuleDto rule) =>
+        rule.When != null && BuildConditionExpression(rule.When).Length > 0;
 
     /// <summary>
     ///     An accrual (Z) class pays from "Accrual". It carries a principal balance, so a stated
@@ -982,7 +1010,10 @@ public static class UnifiedWaterfallBuilder
                 case "ACCRUAL":
                     // Where this Z's Accrual Amount is paid (BuildDealStructures has already
                     // refused a step without a tranche or a structure).
-                    if (step.Structure != null && !string.IsNullOrWhiteSpace(step.Tranche))
+                    if (step.Rules is { Count: > 0 } && !string.IsNullOrWhiteSpace(step.Tranche))
+                        rules.AddRange(BuildMultiBranchRules(step.Rules, $"Accrual_{step.Tranche}_",
+                            dsl => $"SET_SPEC_ACC_STRUCT('{step.Tranche}', {dsl})", groupName, ref priority));
+                    else if (step.Structure != null && !string.IsNullOrWhiteSpace(step.Tranche))
                         rules.Add(new PayRuleDto
                         {
                             RuleName = $"AccrualStruct_{step.Tranche}",
@@ -1041,7 +1072,8 @@ public static class UnifiedWaterfallBuilder
         // Multi-branch rules array (new format for complex deals like STACR)
         if (step.Rules != null && step.Rules.Count > 0)
         {
-            rules.AddRange(BuildMultiBranchRules(step.Rules, prefix, setStructFunc, groupName, ref priority));
+            rules.AddRange(BuildMultiBranchRules(step.Rules, prefix, dsl => $"{setStructFunc}({dsl})", groupName,
+                ref priority));
             return rules;
         }
 
@@ -1111,7 +1143,7 @@ public static class UnifiedWaterfallBuilder
     private static List<PayRuleDto> BuildMultiBranchRules(
         List<WaterfallRuleDto> branchRules,
         string prefix,
-        string setStructFunc,
+        Func<string, string> setStruct,
         string groupName,
         ref int priority)
     {
@@ -1122,7 +1154,7 @@ public static class UnifiedWaterfallBuilder
         {
             var branch = branchRules[i];
             var structDsl = WaterfallBuilder.BuildStructureDsl(branch.Structure);
-            var formula = $"{setStructFunc}({structDsl})";
+            var formula = setStruct(structDsl);
 
             if (branch.When != null)
             {

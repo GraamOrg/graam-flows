@@ -445,6 +445,19 @@ Principal structures can switch based on trigger pass/fail state:
 
 Rules are evaluated in order; the first match wins. A rule with no `when` is the unconditional fallback. Triggers are formulas over the deal's state (delinquency, cumulative loss including modification write-downs, credit support, OC and dates); a termination trigger ends the deal, and can pay interest for the month of redemption.
 
+An `ACCRUAL` step takes `rules` too, in place of its `structure`, for an accrual amount whose order depends on a trigger. Every rule but the last states a `when`; the last states none and is paid when no other matches. State conditions that cannot be met together.
+
+```json
+{
+  "type": "ACCRUAL",
+  "tranche": "ZA",
+  "rules": [
+    { "when": { "pass": ["BelowSchedule"] }, "structure": { "type": "SEQ", "tranches": ["ZA"] } },
+    { "structure": { "type": "SEQ", "tranches": ["VA", "ZA"] } }
+  ]
+}
+```
+
 ### Deal-level features
 
 These sit on `unifiedWaterfall`, on `deal`, or on the step named:
