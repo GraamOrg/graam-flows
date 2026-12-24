@@ -1749,8 +1749,9 @@ public class ComposableStructure : BaseStructure
         // Read before any of the period's payments, so a class "paid in full" was paid on an
         // earlier Payment Date, as the switch to a deal's second schedule is worded.
         dynGroup.SetVariable("ysoc_amount", YsocAmount(deal, dynGroup, adjPeriodCf.CashflowDate));
-        // The same reading for an OC target that steps down once named classes are paid in full.
-        dynGroup.SetVariable("oc_stepped_down", OcSteppedDown(deal, dynGroup) ? 1 : 0);
+        // The same reading for an OC target that steps once named classes are paid in full (or
+        // from the first period after a stated date).
+        dynGroup.SetVariable("oc_stepped_down", OcSteppedDown(deal, dynGroup, adjPeriodCf.CashflowDate) ? 1 : 0);
 
         // Start reserve period tracking at beginning of waterfall (before any draws)
         dynGroup.FundsAccount?.StartPeriod();
@@ -3530,14 +3531,17 @@ public class ComposableStructure : BaseStructure
     }
 
     /// <summary>
-    ///     Whether the OC target's step-down is in force: every class it names opens the period with
-    ///     no balance, so it was paid in full on an earlier Payment Date.
+    ///     Whether the OC target's step is in force: every class it names opens the period with no
+    ///     balance, so it was paid in full on an earlier Payment Date; or, for a step on a date, the
+    ///     period's collateral is dated after it.
     /// </summary>
-    private static bool OcSteppedDown(IDeal deal, DynamicGroup dynGroup)
+    private static bool OcSteppedDown(IDeal deal, DynamicGroup dynGroup, DateTime cashflowDate)
     {
         var stepDown = deal.OcTargetConfig?.StepDown;
         if (stepDown == null)
             return false;
+        if (stepDown.AfterDate is { } after)
+            return cashflowDate > after;
         return stepDown.Classes.All(name =>
         {
             var dc = dynGroup.DynamicClasses.FirstOrDefault(c =>

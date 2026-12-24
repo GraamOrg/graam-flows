@@ -121,7 +121,8 @@ public record OcTargetConfig
 
     /// <summary>
     /// The target OC on a Payment Date: <paramref name="steppedDown" /> says whether every class
-    /// <see cref="StepDown" /> names was paid in full on an earlier Payment Date.
+    /// <see cref="StepDown" /> names was paid in full on an earlier Payment Date, or the period is
+    /// after its <see cref="OcTargetStepDown.AfterDate" />.
     /// </summary>
     public double CalculateTargetOc(double poolBalance, double ocBase, bool steppedDown)
     {
@@ -147,9 +148,20 @@ public record OcTargetConfig
     }
 }
 
-/// <summary>The target share in force once every one of <see cref="Classes" /> is paid in full.</summary>
+/// <summary>
+/// The target share in force once every one of <see cref="Classes" /> is paid in full, or, when
+/// <see cref="AfterDate" /> is set, for every period whose collateral is dated after it (a share
+/// "during the revolving period" and another "during the amortization period"). One or the other.
+/// The share may be higher or lower than the one it replaces.
+/// </summary>
 public record OcTargetStepDown
 {
     public IReadOnlyList<string> Classes { get; init; } = Array.Empty<string>();
     public double TargetPct { get; init; }
+
+    /// <summary>
+    /// When set, the share applies to periods whose collateral cash-flow date is after this date,
+    /// and <see cref="Classes" /> is empty.
+    /// </summary>
+    public DateTime? AfterDate { get; init; }
 }
