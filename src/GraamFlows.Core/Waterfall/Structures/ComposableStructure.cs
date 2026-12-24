@@ -36,6 +36,10 @@ public class ComposableStructure : BaseStructure
     public override DealCashflows Waterfall(IDeal deal, IRateProvider rateProvider, DateTime firstProjectionDate,
         CollateralCashflows cashflows, IAssumptionMill assumps, ITrancheAllocator trancheAllocator)
     {
+        // Groups that each start in their own month (graam-flows#255); null on every other deal.
+        var groupStarts = GroupStarts.For(deal);
+        groupStarts?.Validate(cashflows.PeriodCashflows);
+
         // Sort explicitly. `AlignStubPeriodsToPaySchedule` sorts as a side effect of
         // re-dating, but it is a no-op under Fold/Drop and for non-monthly deals — and the
         // waterfall IS order-sensitive (a date-descending tape gives a different answer),
@@ -46,7 +50,7 @@ public class ComposableStructure : BaseStructure
         // in first-occurrence order, so a multi-group deal would walk dates out of sequence
         // even though the input was sorted.
         var periodCashflows = AlignStubPeriodsToPaySchedule(
-                deal,
+                deal, groupStarts,
                 cashflows.PeriodCashflows.OrderBy(pc => pc.CashflowDate).ToList())
             .OrderBy(pc => pc.CashflowDate)
             .ToList();
@@ -99,6 +103,12 @@ public class ComposableStructure : BaseStructure
             .Select(t => t.FirstSettleDate)
             .DefaultIfEmpty(DateTime.MinValue)
             .Min();
+        var notesSettleByGroup = groupStarts == null
+            ? null
+            : deal.GroupFirstPayDates.Keys.ToDictionary(g => g, g => deal.DealStructures
+                .Where(ds => ds.PayFromEnum != PayFromEnum.Expense && (ds.GroupNum == g || ds.GroupNum == "0"))
+                .SelectMany(groupStarts.TranchesOf).Select(t => t.FirstSettleDate)
+                .Where(d => d > DateTime.MinValue).DefaultIfEmpty(notesSettle).Min(), StringComparer.Ordinal);
         var thirty360 = new Thirty360Us();
         var lastCollateralDate = periodCashflows.Count > 0 ? periodCashflows.Max(pc => pc.CashflowDate) : DateTime.MinValue;
 
@@ -123,18 +133,39 @@ public class ComposableStructure : BaseStructure
                 firstProjectionDate, deal, first.GroupNum,
                 first.BeginBalance + first.AccumForbearance + first.ForbearanceLiquidated));
 
+        // A group that starts after the deal's first month is made here too, and until it starts its
+        // collateral stands at the balance it will open with: a deal-wide test or another group's rule
+        // reads it as outstanding, not as absent.
+        var waiting = new Dictionary<string, (DateTime Start, double Opening)>(StringComparer.Ordinal);
+        if (groupStarts != null)
+            foreach (var first in periodCashflows.GroupBy(pc => pc.GroupNum).Select(g => g.First())
+                         .Where(pc => dynDeal.GetGroup(pc.GroupNum) == null))
+            {
+                waiting[first.GroupNum] = (first.CashflowDate, first.BeginBalance);
+                dynDeal.AddGroup(new DynamicGroup(dynDeal.DynamicGroups.LastOrDefault(), formulaExecutor,
+                    firstProjectionDate, deal, first.GroupNum,
+                    first.BeginBalance + first.AccumForbearance + first.ForbearanceLiquidated));
+            }
+
         foreach (var period in periodCashflows.GroupBy(pc => pc.CashflowDate))
         {
             if (dealTerminated)
                 break;
 
+            foreach (var started in waiting.Where(w => w.Value.Start <= period.Key).Select(w => w.Key).ToList())
+                waiting.Remove(started);
+            var waitingBalance = waiting.Values.Sum(w => w.Opening);
+
             // Each group's collateral as its distribution opens, before any group runs the date,
             // so a rule can read another pool's (graam-flows#227): a held Collection Period opens
             // at its first month, as the group's own `begin_balance` does below.
-            dynDeal.CollatOpenings = period.GroupBy(p => p.GroupNum).ToDictionary(g => g.Key,
+            var collatOpenings = period.GroupBy(p => p.GroupNum).ToDictionary(g => g.Key,
                 g => heldUntilPayDate.TryGetValue(g.Key, out var heldBefore) && heldBefore.Count > 0
                     ? heldBefore[0].BeginBalance
                     : g.Single().BeginBalance);
+            foreach (var (group, w) in waiting)
+                collatOpenings[group] = w.Opening;
+            dynDeal.CollatOpenings = collatOpenings;
 
             // Compute collateral WAC
             var totalBeginBalance = period.Sum(p => p.BeginBalance);
@@ -187,7 +218,7 @@ public class ComposableStructure : BaseStructure
                 dynGroup.CollateralWac = dynGroup.HasCrossedGroups ? collatWac : dynGroup.GroupWac;
                 dynGroup.CollateralNetWac = dynGroup.HasCrossedGroups ? collatNetWac : dynGroup.GroupNetWac;
                 dynGroup.BeginCollatBalance = periodCf.BeginBalance;
-                dynGroup.DealCollatBalance = period.Sum(p => p.Balance);
+                dynGroup.DealCollatBalance = period.Sum(p => p.Balance) + waitingBalance;
 
                 var triggers = triggerMap[dynGroup.GroupNum];
                 var adjPeriodCf = AdjustPeriodCashflows(dynGroup, periodCf);
@@ -337,8 +368,9 @@ public class ComposableStructure : BaseStructure
                     // Once per group, before its first period moves a balance.
                     ValidateStartWrittenDown(deal, dynGroup);
                     adjPeriodCf.FeeBasis = periodOpening;
-                    if (notesSettle > DateTime.MinValue && notesSettle < adjPeriodCf.CashflowDate)
-                        adjPeriodCf.PeriodYears30360 = thirty360.YearFraction(notesSettle, adjPeriodCf.CashflowDate);
+                    var settled = notesSettleByGroup?.GetValueOrDefault(periodCf.GroupNum, notesSettle) ?? notesSettle;
+                    if (settled > DateTime.MinValue && settled < adjPeriodCf.CashflowDate)
+                        adjPeriodCf.PeriodYears30360 = thirty360.YearFraction(settled, adjPeriodCf.CashflowDate);
                 }
 
                 previousPeriod[periodCf.GroupNum] = (periodOpening, adjPeriodCf.CollateralLoss);
@@ -460,11 +492,20 @@ public class ComposableStructure : BaseStructure
             // proportional views of their component tranches' cashflows. These classes
             // have PayFrom=Exchange/Notional and are excluded from the cash-consuming
             // DealClasses, so they mirror — never double-count — the primaries.
-            var periodDynGroups = dynDeal.DynamicGroups.ToList();
+            // A group that has not started pays nothing yet, so its overlay classes have no row either.
+            var periodDynGroups = groupStarts == null
+                ? dynDeal.DynamicGroups.ToList()
+                : dynDeal.DynamicGroups.Where(g => g.CollateralAccrualStart <= period.Key && !waiting.ContainsKey(g.GroupNum))
+                    .ToList();
             PayExchangeables(period.Key, periodDynGroups, periodCfList, out _, rateProvider);
             PayExchangeableStructures(period.Key, periodCfList, periodDynGroups, payRuleExecutor, periodTriggerValues);
             PayNotionalClasses(period.Key, periodDynGroups, periodCfList);
         }
+
+        if (waiting.Count > 0)
+            throw new DealModelingException(deal.DealName,
+                $"The deal was terminated before group(s) {string.Join(", ", waiting.Keys)} reached their first Payment " +
+                "Date (groupFirstPayDates), so their classes would be paid nothing. Terminate on or after it.");
 
         // A group with collateral before the boundary that never reaches a distribution
         // delivers NOTHING — under Fold/Align the accumulator is silently discarded when it
@@ -522,7 +563,7 @@ public class ComposableStructure : BaseStructure
     ///     amortizer emits monthly collateral.
     /// </summary>
     private static IList<PeriodCashflows> AlignStubPeriodsToPaySchedule(
-        IDeal deal, IList<PeriodCashflows> periodCashflows)
+        IDeal deal, GroupStarts? groupStarts, IList<PeriodCashflows> periodCashflows)
     {
         // Re-timing is itself a policy, and it PRE-EMPTS the fold: once every period has
         // been moved onto the pay schedule nothing is left before the boundary, so Fold and
@@ -530,6 +571,9 @@ public class ComposableStructure : BaseStructure
         // collateral NOT to be re-dated.
         if (deal.FirstPeriodCollateralPolicyEnum != FirstPeriodCollateralPolicyEnum.Align)
             return periodCashflows;
+
+        if (groupStarts != null)
+            return groupStarts.Align(periodCashflows);
 
         var firstTranche = deal.Tranches.FirstOrDefault();
         if (firstTranche == null || firstTranche.PayFrequency != 12 || periodCashflows.Count == 0)

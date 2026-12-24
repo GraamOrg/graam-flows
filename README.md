@@ -492,6 +492,23 @@ Refused: a class two groups' steps name unless the groups past the first state `
 
 A group whose classes are all interest-only (a group holding only IO strips) is paid like any other: its classes' notional follows its collateral's balance.
 
+#### Groups that start in different months
+
+Some deals pay one group's classes first a month after the rest ("beginning in June 2026 or, solely with respect to a Group 1 Class, July 2026"). `deal.groupFirstPayDates` states each group's own first Payment Date, for every group the collateral carries:
+
+```json
+"deal": {
+  "groupFirstPayDates": { "1": "2026-07-15", "2": "2026-06-15" },
+  ...
+}
+```
+
+Post every group's collateral as it is projected, from the same month. By default (`firstPeriodCollateralPolicy` `Align`) a group's first collateral month funds its own first Payment Date and each later month the next one, so group 1 above pays May's collections in July while group 2 pays them in June; group 1's classes have no row in June. Under `Align` a later group's classes accrue at most one month to their first Payment Date, however far back the closing date is. `Fold` and `Drop` apply up to the group's own first month. Only collateral dated before a group's first month is moved, so on a seasoned run, projected from a later month, every group pays the rows as they are dated.
+
+A class states a `firstPayDate` in its group's month, or none and takes its group's. The payment delay a class is priced at stays the caller's: a class paid on the 15th for the second preceding month is priced with `payDelay: 44`, not 14. Payment dates, scheduled variables, triggers and WALs all read the group's own dates. Without the field every group starts on the deal's date, as before.
+
+Refused: a group of the collateral left out, or one it does not carry; a class whose `firstPayDate` is in another month than its group's; a class shared by, exchanged from, or notional to groups that start in different months; pooled interest between them; a deal that does not pay monthly, reinvests, or states `collateralAccrualStartDate`; an underlying deal that states the field; and a deal terminated before one of its groups starts.
+
 ### Groups backed by other deals (nested waterfalls)
 
 A group whose Trust Assets are classes of another deal (an agency re-REMIC's Underlying Certificates) states that deal under `underlying`, on the group (`groups[n].underlying`) or, for group 1, on the waterfall (`unifiedWaterfall.underlying`):

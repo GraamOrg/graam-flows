@@ -68,6 +68,8 @@ public class Deal : IDeal
     public IList<string> StatedGroups { get; set; } = new List<string>();
     public IList<string> PooledInterestGroups { get; set; } = new List<string>();
 
+    public IReadOnlyDictionary<string, DateTime> GroupFirstPayDates { get; set; } = new Dictionary<string, DateTime>();
+
     public DateTime? CollateralAccrualStartDate { get; set; }
     public string FirstPeriodCollateralPolicy { get; set; }
 

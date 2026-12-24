@@ -239,7 +239,7 @@ public class UnderlyingWaterfallTests
         return result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<WaterfallResponse>().Subject;
     }
 
-    private static string Refusal(WaterfallRequest request)
+    internal static string Refusal(WaterfallRequest request)
     {
         var result = Run(request).Result;
         var bad = result.Should().BeOfType<BadRequestObjectResult>("the request should be refused").Subject;

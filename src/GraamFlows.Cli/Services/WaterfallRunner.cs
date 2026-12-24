@@ -500,6 +500,10 @@ public class WaterfallRunner
             }
 
         deal.BalanceAtIssuance = dto.BalanceAtIssuance ?? deal.Tranches.Sum(t => t.OriginalBalance);
+
+        // Mapped here as in the API controller: a field only one of them reads would look honoured on the other.
+        GroupFirstPayDatesMapper.Apply(dto, deal);
+
         // Formulas are interpreted against a plain RulesHost instance; nothing is compiled.
         return deal;
     }

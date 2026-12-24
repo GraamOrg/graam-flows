@@ -82,8 +82,14 @@ public class DynamicGroup : IDealVariableProvider, IPayablesHost
     public double CollateralBondRatio { get; set; }
     public DateTime EarliestTerminationDate { get; set; }
 
+    /// <summary>
+    ///     The first day of the group's first pay month: its own when the deal states each group's
+    ///     (<see cref="IDeal.GroupFirstPayDates" />), else the deal's first tranche's.
+    /// </summary>
     public DateTime FirstPayDate =>
-        new(Deal.Tranches.First().FirstPayDate.Year, Deal.Tranches.First().FirstPayDate.Month, 1);
+        Deal.GroupFirstPayDates.TryGetValue(GroupNum, out var own)
+            ? new DateTime(own.Year, own.Month, 1)
+            : new DateTime(Deal.Tranches.First().FirstPayDate.Year, Deal.Tranches.First().FirstPayDate.Month, 1);
 
     /// <summary>
     /// The date from which collateral periods may be spent by the waterfall.

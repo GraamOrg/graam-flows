@@ -205,8 +205,8 @@ public class CollateralBuilder
     }
 
     /// <summary>
-    ///     Resolve the deal's first payment date: the earliest per-tranche <c>firstPayDate</c>,
-    ///     else the deal-level <c>firstPaymentDate</c>, else the deal's <c>closingDate</c>.
+    ///     Resolve the deal's first payment date: the earliest per-tranche <c>firstPayDate</c> or
+    ///     per-group <c>groupFirstPayDates</c>, else the deal-level <c>firstPaymentDate</c>, else the deal's <c>closingDate</c>.
     /// </summary>
     /// <remarks>
     ///     There is deliberately NO <see cref="DateTime.Today" /> fallback (graam-flows#88). A deal
@@ -220,6 +220,7 @@ public class CollateralBuilder
         var trancheFirstPay = dealModel.Deal.Tranches
             .Where(t => t.FirstPayDate.HasValue && t.FirstPayDate != default)
             .Select(t => t.FirstPayDate!.Value)
+            .Concat(dealModel.Deal.GroupFirstPayDates?.Values ?? Enumerable.Empty<DateTime>())
             .ToList();
         if (trancheFirstPay.Count > 0)
             return trancheFirstPay.Min();
