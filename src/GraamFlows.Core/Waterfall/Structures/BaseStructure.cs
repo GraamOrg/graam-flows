@@ -804,6 +804,45 @@ public abstract class BaseStructure : IWaterfall
             return ccf == null ? 0 : ccf.PrepaymentPenalty * c.Proportion;
         });
 
+        // A document can state where the penalties go apart from the interest: by balance, so all of them
+        // on the part exchanged, or none to a class it leaves out (an interest-only strip). They are then
+        // taken out of what the coupons split, and paid whole after it.
+        var stated = 0.0;
+        if (StatedPenalties(exchClass) is { } basis)
+        {
+            stated = basis == ExchangePenalties.ByBalance ? penalty : 0;
+            interest -= penalty;
+            penalty = 0;
+        }
+
+        PayExchangeInterest(exchClass, components, cashflowDate, rateProvider, interest, penalty);
+        if (stated == 0)
+            return;
+        var own = exchClass.DynamicTranches;
+        var balance = own.Sum(t => t.GetCashflow(cashflowDate).BeginBalance);
+        foreach (var dynTran in own)
+        {
+            var cf = dynTran.GetCashflow(cashflowDate);
+            var part = balance > 0.01 ? cf.BeginBalance / balance : 1.0 / own.Count;
+            cf.Interest += stated * part;
+            cf.PrepaymentPenalty += stated * part;
+        }
+    }
+
+    /// <summary>The basis an exchange class's document states for its penalties, or null when it states none.</summary>
+    private static string? StatedPenalties(DynamicClass exchClass) =>
+        exchClass.DynamicGroup.Deal.ExchShares?.FirstOrDefault(es => es.PrepaymentPenalties != null &&
+            string.Equals(es.ClassGroupName, exchClass.Tranche.TrancheName, StringComparison.OrdinalIgnoreCase))
+            ?.PrepaymentPenalties;
+
+    /// <summary>Pays an exchange class its part of what its components received, penalties included.</summary>
+    private static void PayExchangeInterest(DynamicClass exchClass,
+        IReadOnlyList<(DynamicTranche Tranche, double Proportion)> components, DateTime cashflowDate,
+        IRateProvider? rateProvider, double interest, double penalty)
+    {
+        if (Math.Abs(interest) < 1e-9)
+            return;
+
         // Split what the components RECEIVED by this class's stated coupon, when it states one.
         if (rateProvider != null &&
             SplitExchangeInterestByStatedCoupon(exchClass, components, cashflowDate, rateProvider,

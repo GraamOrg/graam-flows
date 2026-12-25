@@ -64,6 +64,15 @@ public class PrepaymentPenaltyRatioShareTests
         }
     };
 
+    /// <summary>A share at 100% by the balances of classes other than the paid one.</summary>
+    private static PrepaymentPenaltyShareDto RatioOf(string name, string[] of, string balances = "before",
+        double multiplier = 100, params string[] classes)
+    {
+        var share = Ratio(name, multiplier, balances, null, classes);
+        share.Ratio!.Of = of.ToList();
+        return share;
+    }
+
     private static PrepaymentPenaltyShareDto Rest(string name = "IO") => new() { Tranche = name, Remaining = true };
 
     private static double Penalty(int period) => 1_000.0 * (period + 1);
@@ -366,6 +375,111 @@ public class PrepaymentPenaltyRatioShareTests
             .Be(JsonSerializer.Serialize(fixedShare, ApiJson.Options));
     }
 
+    [Theory]
+    [InlineData("before", 0)]
+    [InlineData("after", 1)]
+    public void An_interest_only_class_is_paid_by_the_balances_of_the_classes_it_strips(string balances, int paid)
+    {
+        // The IO by A's and C's balances, and the rest to B.
+        var cf = Ok(Request(RatioOf("IO", new[] { "A", "C" }, balances, 80), Rest("B"))).TrancheCashflows;
+        for (var i = 0; i < Periods; i++)
+        {
+            var share = 0.8 * (Fraction("A", i + paid) + Fraction("C", i + paid));
+            if (i + paid == Periods)
+                share = 0;
+            cf["IO"][i].PrepaymentPenalty.Should().BeApproximately(Penalty(i) * share, 1e-4, $"period {i + 1}");
+            cf["B"][i].PrepaymentPenalty.Should().BeApproximately(Penalty(i) * (1 - share), 1e-4, $"period {i + 1}");
+        }
+    }
+
+    [Fact]
+    public void Naming_the_paid_class_as_the_numerator_is_the_same_run_as_leaving_it_out()
+    {
+        var named = Ok(Request(RatioOf("B", new[] { "B" }), Rest())).TrancheCashflows;
+        var absent = Ok(Request(Ratio("B", 100, "before"), Rest())).TrancheCashflows;
+        JsonSerializer.Serialize(named, ApiJson.Options).Should()
+            .Be(JsonSerializer.Serialize(absent, ApiJson.Options));
+    }
+
+    [Fact]
+    public void Ratios_that_cover_one_denominator_need_no_remaining_class()
+    {
+        Check(Ok(Request(RatioOf("A", new[] { "A" }), RatioOf("IO", new[] { "C", "B" }))),
+            i => Split(i, ("A", Fraction("A", i))));
+    }
+
+    [Fact]
+    public void A_penalty_collected_once_every_class_of_the_ratios_is_retired_is_refused()
+    {
+        var request = Request(RatioOf("B", new[] { "A" }, "before", 100, "A", "B"),
+            RatioOf("IO", new[] { "B" }, "before", 100, "A", "B"));
+        Refusal(request).Should().Contain("classes that are all retired"); // C is paid 15 more dates
+    }
+
+    /// <summary>A and its MX classes: AH at a lower coupon, and AI, the interest-only strip of the rest.</summary>
+    private static WaterfallRequest Exchanged(string? ah, string? ai, params PrepaymentPenaltyShareDto[] shares)
+    {
+        var request = Request(shares);
+        foreach (var (name, type, coupon) in new[] { ("AH", "PI", 3.0), ("AI", "IO", 1.5) })
+        {
+            var mx = Class(name, A, 9, type, coupon);
+            mx.TrancheType = "Exchanged";
+            mx.NotionalReference = type == "IO" ? "A" : null;
+            request.Deal.Tranches.Add(mx);
+        }
+
+        request.Deal.ExchangeShares = new[] { ("AH", ah), ("AI", ai) }.Select(x => new ExchangeShareDto
+        {
+            ExchangeTranche = x.Item1, PrepaymentPenalties = x.Item2,
+            Shares = new List<ExShareDto> { new() { TrancheName = "A", ShareAmount = A } }
+        }).ToList();
+        return request;
+    }
+
+    [Fact]
+    public void An_exchange_class_can_be_passed_the_penalties_by_balance_and_its_strip_none()
+    {
+        foreach (var share in new[] { Ratio("A", 100, "before"), Ratio("A", 100, "after"), Fixed("A", 40) })
+        {
+            var stated = Ok(Exchanged("byBalance", "none", share, Rest())).TrancheCashflows;
+            var absent = Ok(Exchanged(null, null, share, Rest())).TrancheCashflows;
+            for (var i = 0; i < 18; i++)
+            {
+                var label = $"period {i + 1}";
+                var a = stated["A"][i];
+                stated["AH"][i].PrepaymentPenalty.Should().BeApproximately(a.PrepaymentPenalty, 1e-6, label);
+                stated["AI"][i].PrepaymentPenalty.Should().Be(0, label);
+                // The coupons split only the rest of A's interest, 3.0 and 1.5 of its 4.5.
+                var coupon = a.Interest - a.PrepaymentPenalty;
+                (stated["AH"][i].Interest - stated["AH"][i].PrepaymentPenalty).Should()
+                    .BeApproximately(coupon * 2 / 3, 1e-6, label);
+                stated["AI"][i].Interest.Should().BeApproximately(coupon / 3, 1e-6, label);
+                // Unstated, the penalties go as the interest does.
+                absent["AH"][i].PrepaymentPenalty.Should().BeApproximately(a.PrepaymentPenalty * 2 / 3, 1e-6, label);
+                absent["AI"][i].PrepaymentPenalty.Should().BeApproximately(a.PrepaymentPenalty / 3, 1e-6, label);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("pro rata", null, "'AH' states prepaymentPenalties 'pro rata'")]
+    [InlineData(null, "byBalance", "'AI' states prepaymentPenalties \"byBalance\"")]
+    public void A_misstated_exchange_penalty_basis_is_refused(string? ah, string? ai, string says)
+    {
+        Refusal(Exchanged(ah, ai, Fixed("A", 40), Rest())).Should().Contain(says);
+    }
+
+    [Fact]
+    public void An_exchange_penalty_basis_on_another_balance_or_on_several_classes_is_refused()
+    {
+        var smaller = Exchanged("byBalance", null, Fixed("A", 40), Rest());
+        smaller.Deal.ExchangeShares![0].Shares[0].ShareAmount = A / 2;
+        Refusal(smaller).Should().Contain("same balance as the part of 'A'");
+        var several = Exchanged("none", null, Fixed("A", 40), Rest());
+        several.Deal.ExchangeShares![0].Shares.Add(new ExShareDto { TrancheName = "B", ShareAmount = B });
+        Refusal(several).Should().Contain("'AH' states prepaymentPenalties and is exchanged for 2 classes");
+    }
+
     [Fact]
     public void Periods_are_counted_from_the_class_first_date_not_from_the_run()
     {
@@ -509,6 +623,15 @@ public class PrepaymentPenaltyRatioShareTests
         yield return Case("names 'IO', which is not a class with a principal balance",
             Ratio("B", 60, "after", null, "B", "IO"), Rest());
         yield return Case("names 'X', a class this deal does not carry", Fixed("B", 60), Rest("X"));
+        yield return Case("('IO') states a ratio 'of' no classes", RatioOf("IO", new string[0]), Rest("C"));
+        yield return Case("does not name 'C' among", RatioOf("IO", new[] { "C" }, "before", 100, "A", "B"), Rest("C"));
+        yield return Case("names a class twice", RatioOf("IO", new[] { "A", "A" }), Rest("C"));
+        // Neither covers its denominator once: C's part, then A's twice, then balances after payments.
+        yield return Case("changes from date to date", RatioOf("A", new[] { "A" }), RatioOf("IO", new[] { "B" }));
+        yield return Case("changes from date to date", RatioOf("A", new[] { "A" }),
+            RatioOf("IO", new[] { "A", "B", "C" }));
+        yield return Case("changes from date to date", RatioOf("A", new[] { "A" }, "after"),
+            RatioOf("IO", new[] { "B", "C" }, "after"));
         yield return Case("total 90%, not 100%", Fixed("B", 50), Fixed("IO", 40));
     }
 

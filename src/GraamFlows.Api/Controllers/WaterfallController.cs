@@ -691,6 +691,7 @@ public class WaterfallController : ControllerBase
             }
 
         // Build exchange shares
+        ExchangePenaltyValidator.Validate(dto);
         if (dto.ExchangeShares != null && dto.ExchangeShares.Any())
             foreach (var exDto in dto.ExchangeShares)
             foreach (var share in exDto.Shares)
@@ -700,7 +701,8 @@ public class WaterfallController : ControllerBase
                     DealName = dto.DealName,
                     ClassGroupName = exDto.ExchangeTranche,
                     TrancheName = share.TrancheName,
-                    Quantity = share.ShareAmount
+                    Quantity = share.ShareAmount,
+                    PrepaymentPenalties = exDto.PrepaymentPenalties
                 };
                 deal.ExchShares.Add(exchShare);
             }

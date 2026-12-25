@@ -625,6 +625,15 @@ public class ExchangeShareDto
 {
     public string ExchangeTranche { get; set; } = "";
     public List<ExShareDto> Shares { get; set; } = new();
+
+    /// <summary>
+    ///     How the class shares in the prepayment penalties its component is paid, for a class exchanged
+    ///     for one other: "byBalance", all of them on the part exchanged ("allocated concurrently to MX
+    ///     Classes ..., pro rata based on their then current outstanding Class Principal Balance"), whatever
+    ///     its coupon; or "none", for a class the document leaves out, such as the interest-only strip.
+    ///     Absent: they are shared as the component's interest is, by coupon when the class states one.
+    /// </summary>
+    public string? PrepaymentPenalties { get; set; }
 }
 
 public class ExShareDto
@@ -1629,14 +1638,16 @@ public class PrepaymentPenaltyShareDto
     /// <summary>
     ///     The class takes what the other shares leave ("any remaining Prepayment Penalties to Class IO").
     ///     The other shares then need not total 100, and are paid in the order stated until the penalties
-    ///     run out (an engine rule: documents do not say what happens then). Needed by any share with a ratio or a last period.
+    ///     run out (an engine rule: documents do not say what happens then). Needed by any share with a ratio or a last
+    ///     period, unless every share is a ratio at 100% on balances before payments and their numerators are,
+    ///     between them, each class of one denominator once: those always total 100%.
     /// </summary>
     public bool Remaining { get; set; }
 }
 
 /// <summary>
-///     A penalty share of multiplierPct percent x the class's balance / the sum of the named classes'
-///     balances. A field it does not know is refused: a misspelt one would change the share.
+///     A penalty share of multiplierPct percent x the class's balance (or <see cref="Of" />'s) / the sum of
+///     the named classes' balances. A field it does not know is refused: a misspelt one would change the share.
 /// </summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public class PrepaymentPenaltyRatioDto
@@ -1644,8 +1655,14 @@ public class PrepaymentPenaltyRatioDto
     /// <summary>The percent the ratio is multiplied by; it may be over 100.</summary>
     public double? MultiplierPct { get; set; }
 
-    /// <summary>The classes of the denominator, the paid class among them.</summary>
+    /// <summary>The classes of the denominator, the paid class (or every class of <see cref="Of" />) among them.</summary>
     public List<string>? Classes { get; set; }
+
+    /// <summary>
+    ///     The classes of the numerator, when they are not the paid class: an interest-only class paid by the
+    ///     balance of the classes it is a strip of. Absent: the paid class.
+    /// </summary>
+    public List<string>? Of { get; set; }
 
     /// <summary>
     ///     "before" or "after": whether the balances are taken before or after the date's payments.

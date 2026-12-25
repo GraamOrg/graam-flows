@@ -1378,8 +1378,15 @@ public static class UnifiedWaterfallBuilder
             throw new InvalidOperationException(
                 $"{label} states a ratio with no classes, or an unnamed one. Name every class whose balance is in " +
                 "the denominator.");
-        return $"PENALTY_RATIO('{share.Tranche}', {Number(multiplier)}, '{balances}', " +
-               $"{string.Join(", ", classes.Select(c => $"'{c}'"))})";
+        var denominator = string.Join(", ", classes.Select(c => $"'{c}'"));
+        if (ratio.Of is not { } of)
+            return $"PENALTY_RATIO('{share.Tranche}', {Number(multiplier)}, '{balances}', {denominator})";
+        if (of.Count == 0 || of.Any(string.IsNullOrWhiteSpace))
+            throw new InvalidOperationException(
+                $"{label} states a ratio 'of' no classes, or an unnamed one. Name every class whose balance is in " +
+                "the numerator, or leave 'of' out for the paid class itself.");
+        return $"PENALTY_RATIO_OF('{share.Tranche}', {Number(multiplier)}, '{balances}', {of.Count}, " +
+               $"{string.Join(", ", of.Select(c => $"'{c}'"))}, {denominator})";
     }
 
     /// <summary>
