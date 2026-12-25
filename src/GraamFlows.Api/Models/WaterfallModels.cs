@@ -1533,6 +1533,8 @@ public class WaterfallStepDto
     ///     itself). The class stays in the INTEREST step, where its coupon accrues; the ACCRUAL step
     ///     turns that coupon into balance, so the class's cash in a period is the principal it is paid
     ///     and no more. Name the step in executionOrder after the PRINCIPAL steps.
+    ///     An order that depends on a trigger is stated in <see cref="Rules" /> in place of the structure:
+    ///     every rule but the last with its condition (graam-flows#259).
     /// </summary>
     public string? Tranche { get; set; }
 
