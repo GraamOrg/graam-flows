@@ -40,7 +40,19 @@ public enum MarketDataInstEnum
     // Term SOFR adds a spread adjustment its own definition states; the engine carries only the index.
     // Appended, so every existing member keeps its ordinal.
     Cmt1Y,
-    TermSofr12M
+    TermSofr12M,
+
+    // The other indexes a hybrid adjustable-rate mortgage certificate resets on (graam-flows#247), each
+    // its own rate. CmtNY / Cmt6M are Treasury constant-maturity yields. TBill6M is the six-month
+    // Treasury bill auction average, on an investment basis. Mta12M is the 12-month average of the
+    // one-year CMT. Cofi11 is the 11th District Cost of Funds.
+    // Appended, so every existing member keeps its ordinal.
+    Cmt6M,
+    Cmt3Y,
+    Cmt5Y,
+    TBill6M,
+    Mta12M,
+    Cofi11
 }
 
 public enum MarketDataTypeEnum
