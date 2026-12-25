@@ -14,6 +14,7 @@ namespace GraamFlows.Tests.Unit.Api;
 /// <summary>
 ///     graam-flows#178: Term SOFR of each tenor is its own index. #6690: so are 12-month Term SOFR and
 ///     One-Year CMT, each tested against the other one-year rate (12-month LIBOR) at a different level.
+///     #247: and so are the other Treasury, MTA and COFI indexes of adjustable-rate mortgages.
 ///
 ///     A Term SOFR floater used to have nowhere to go but the nearest SOFR average, a different
 ///     rate: a forward-looking term rate against a trailing compounded average. Each test runs a
@@ -35,6 +36,13 @@ public class TermSofrIndexTests
         // The one-year indices (#6690), each against another one-year rate it must not be read as.
         { "TermSofr12M", "Libor12M", "term_sofr_12m" },
         { "Cmt1Y", "Libor12M", "cmt_1y" },
+        // The other mortgage indexes (#247), each against the one nearest it.
+        { "Cmt6M", "TBill6M", "cmt_6m" },
+        { "Cmt3Y", "Cmt1Y", "cmt_3y" },
+        { "Cmt5Y", "Cmt3Y", "cmt_5y" },
+        { "TBill6M", "Cmt6M", "tbill_6m" },
+        { "Mta12M", "Cmt1Y", "mta_12m" },
+        { "Cofi11", "Mta12M", "cofi_11" },
     };
 
     private static List<double[]> Flat(double rate) => new() { new[] { 0.0, rate } };
@@ -279,6 +287,12 @@ public class TermSofrIndexTests
         ((int)MarketDataInstEnum.TermSofr6M).Should().Be(25);
         ((int)MarketDataInstEnum.Cmt1Y).Should().Be(26);
         ((int)MarketDataInstEnum.TermSofr12M).Should().Be(27);
+        ((int)MarketDataInstEnum.Cmt6M).Should().Be(28);
+        ((int)MarketDataInstEnum.Cmt3Y).Should().Be(29);
+        ((int)MarketDataInstEnum.Cmt5Y).Should().Be(30);
+        ((int)MarketDataInstEnum.TBill6M).Should().Be(31);
+        ((int)MarketDataInstEnum.Mta12M).Should().Be(32);
+        ((int)MarketDataInstEnum.Cofi11).Should().Be(33);
     }
 
     [Fact]

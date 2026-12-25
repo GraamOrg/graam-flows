@@ -39,6 +39,12 @@ public class MarketData
     public double TermSofr6M { get; set; }
     public double Cmt1Y { get; set; }
     public double TermSofr12M { get; set; }
+    public double Cmt6M { get; set; }
+    public double Cmt3Y { get; set; }
+    public double Cmt5Y { get; set; }
+    public double TBill6M { get; set; }
+    public double Mta12M { get; set; }
+    public double Cofi11 { get; set; }
 
     [XmlIgnore] public Dictionary<MarketDataInstEnum, MarketDataQuote> Quotes { get; }
 
@@ -100,6 +106,18 @@ public class MarketData
                 return Cmt1Y;
             case MarketDataInstEnum.TermSofr12M:
                 return TermSofr12M;
+            case MarketDataInstEnum.Cmt6M:
+                return Cmt6M;
+            case MarketDataInstEnum.Cmt3Y:
+                return Cmt3Y;
+            case MarketDataInstEnum.Cmt5Y:
+                return Cmt5Y;
+            case MarketDataInstEnum.TBill6M:
+                return TBill6M;
+            case MarketDataInstEnum.Mta12M:
+                return Mta12M;
+            case MarketDataInstEnum.Cofi11:
+                return Cofi11;
             default:
                 throw new ArgumentException($"{mdInst} is not known!");
         }
@@ -204,6 +222,24 @@ public class MarketData
                 break;
             case MarketDataInstEnum.TermSofr12M:
                 TermSofr12M = value;
+                break;
+            case MarketDataInstEnum.Cmt6M:
+                Cmt6M = value;
+                break;
+            case MarketDataInstEnum.Cmt3Y:
+                Cmt3Y = value;
+                break;
+            case MarketDataInstEnum.Cmt5Y:
+                Cmt5Y = value;
+                break;
+            case MarketDataInstEnum.TBill6M:
+                TBill6M = value;
+                break;
+            case MarketDataInstEnum.Mta12M:
+                Mta12M = value;
+                break;
+            case MarketDataInstEnum.Cofi11:
+                Cofi11 = value;
                 break;
             default:
                 throw new ArgumentException($"{mdInst} is not known!");
