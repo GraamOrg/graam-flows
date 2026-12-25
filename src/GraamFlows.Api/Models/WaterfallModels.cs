@@ -1610,7 +1610,11 @@ public class PrepaymentPenaltyShareDto
 {
     public string Tranche { get; set; } = "";
 
-    /// <summary>A fixed share, in percent: 100 pays the class every penalty.</summary>
+    /// <summary>
+    ///     A fixed share, in percent: 100 pays the class every penalty. Beside a <see cref="Remaining" />
+    ///     class, a class with a principal balance of its own is paid it only while outstanding: on dates
+    ///     it opens with a balance, the one it retires on included. Its part then goes to the remainder.
+    /// </summary>
     public double? Pct { get; set; }
 
     /// <summary>A share that follows class balances (graam-flows#248).</summary>
@@ -1625,7 +1629,7 @@ public class PrepaymentPenaltyShareDto
     /// <summary>
     ///     The class takes what the other shares leave ("any remaining Prepayment Penalties to Class IO").
     ///     The other shares then need not total 100, and are paid in the order stated until the penalties
-    ///     run out. Needed by any share with a ratio or a last period.
+    ///     run out (an engine rule: documents do not say what happens then). Needed by any share with a ratio or a last period.
     /// </summary>
     public bool Remaining { get; set; }
 }

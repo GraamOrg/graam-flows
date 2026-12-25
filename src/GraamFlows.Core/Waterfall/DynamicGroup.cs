@@ -113,6 +113,13 @@ public class DynamicGroup : IDealVariableProvider, IPayablesHost
     /// </summary>
     public IList<DynamicClass> OutsideOvercollateralizationClasses { get; private set; } = new List<DynamicClass>();
 
+    /// <summary>
+    ///     A class with a principal balance of its own: not an interest-only class's notional, nor an
+    ///     exchange, residual or certificate class.
+    /// </summary>
+    public bool HasOwnPrincipal(DynamicClass dynClass) =>
+        DealClasses?.Contains(dynClass) == true || OutsideOvercollateralizationClasses.Contains(dynClass);
+
 
     /// <summary>
     ///     returns the classes which represent expenses

@@ -72,13 +72,27 @@ public class PrepaymentPenaltyAllocation
     /// </summary>
     public bool PaidAfterPayments => Shares.Any(s => s.Ratio is { AfterPayments: true });
 
-    /// <summary>The balances the shares read as the date opened, or null when none does.</summary>
-    public IReadOnlyDictionary<DynamicClass, double>? OpeningBalances()
+    /// <summary>
+    ///     The balances the shares read as the date opened, or null when none does: those of the ratios
+    ///     taken before payments, and of the classes whose fixed share ends when they retire. A class
+    ///     another group has already paid on the date is read as it stood before that.
+    /// </summary>
+    public IReadOnlyDictionary<DynamicClass, double>? OpeningBalances(DateTime cashflowDate)
     {
         var classes = Shares.Where(s => s.Ratio is { AfterPayments: false }).SelectMany(s => s.Ratio!.Classes)
-            .Distinct().ToList();
-        return classes.Count == 0 ? null : classes.ToDictionary(c => c, c => c.Balance);
+            .Concat(Shares.Where(EndsAtRetirement).Select(s => s.Target)).Distinct().ToList();
+        return classes.Count == 0 ? null : classes.ToDictionary(c => c, c => c.BeginBalanceAt(cashflowDate));
     }
+
+    /// <summary>
+    ///     A fixed share beside a class taking what remains is paid "to the extent such Class is
+    ///     outstanding": while the class opens the date with a balance, so the date it retires on is paid.
+    ///     Not a class with no principal balance of its own (an interest-only class), and not shares that
+    ///     total 100% by themselves: no class would take a retired class's part.
+    /// </summary>
+    private bool EndsAtRetirement(PrepaymentPenaltyShare share) =>
+        share.Ratio == null && !share.Remaining && Shares.Any(s => s.Remaining) &&
+        share.Target.DynamicGroup.HasOwnPrincipal(share.Target);
 
     /// <summary>
     ///     Each class's percent of the penalties on a date. With a class taking what remains, the other
@@ -107,7 +121,7 @@ public class PrepaymentPenaltyAllocation
         return split;
     }
 
-    private static double PctOn(PrepaymentPenaltyShare share, DateTime cashflowDate,
+    private double PctOn(PrepaymentPenaltyShare share, DateTime cashflowDate,
         IReadOnlyDictionary<DynamicClass, double>? openingBalances)
     {
         if (share.ThroughPeriod is { } last)
@@ -119,7 +133,7 @@ public class PrepaymentPenaltyAllocation
         }
 
         if (share.Ratio is not { } ratio)
-            return share.Pct;
+            return EndsAtRetirement(share) && openingBalances![share.Target] < Retired ? 0 : share.Pct;
         double Balance(DynamicClass c) => ratio.AfterPayments ? c.Balance : openingBalances![c];
         var own = Balance(share.Target);
         // The class is one of the denominator's, so a balance of its own is never over zero.

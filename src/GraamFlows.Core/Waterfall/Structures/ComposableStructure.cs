@@ -1746,8 +1746,8 @@ public class ComposableStructure : BaseStructure
         PeriodCashflows adjPeriodCf, List<TriggerValue> triggerValues, IFormulaExecutor formulaExecutor,
         IPayRuleExecutor payRuleExecutor, List<string> executionOrder)
     {
-        // Read before any payment: a penalty share on balances "before" the date's payments.
-        _penaltyOpening = dynGroup.PrepaymentPenaltyAllocation?.OpeningBalances();
+        // Read before any payment: the penalty shares that depend on balances as the date opened.
+        _penaltyOpening = dynGroup.PrepaymentPenaltyAllocation?.OpeningBalances(adjPeriodCf.CashflowDate);
         var cfAlloc = BeginPeriod(deal, dynGroup, adjPeriodCf);
         _paidPastBalance = 0;
         _ocReleasePaid = 0;

@@ -987,8 +987,7 @@ namespace GraamFlows.RulesEngine
                     $"deal does not carry in group '{DynamicGroup.GroupNum}'.");
                 // An interest-only class's notional and an exchange class's balance are set after the
                 // waterfall runs, and neither is principal of the group's own.
-                if (DynamicGroup.DealClasses?.Contains(dc) != true &&
-                    !DynamicGroup.OutsideOvercollateralizationClasses.Contains(dc))
+                if (!DynamicGroup.HasOwnPrincipal(dc))
                     throw new DealModelingException(DynamicGroup.Deal.DealName,
                         $"The balance ratio of '{className}'s prepayment penalty share names '{name}', which is not " +
                         "a class with a principal balance of its own (an interest-only, exchange, residual or " +

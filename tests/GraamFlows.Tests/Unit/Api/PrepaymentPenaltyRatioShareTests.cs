@@ -218,7 +218,67 @@ public class PrepaymentPenaltyRatioShareTests
     public void A_fixed_share_can_end_too()
     {
         Check(Ok(Request(Fixed("A", 30, 13), Fixed("B", 20), Rest())),
-            i => Split(i, ("A", i < 13 ? 0.3 : 0), ("B", 0.2)));
+            i => Split(i, ("A", i < 13 ? 0.3 : 0), ("B", i < 45 ? 0.2 : 0))); // B retires on the 45th
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(24)]
+    public void A_fixed_share_beside_a_remainder_ends_when_its_class_retires(int? through)
+    {
+        // A opens the 18th date with a balance and retires on it: that date is paid, the 19th is not.
+        Balances(17)["A"].Should().BeGreaterThan(0);
+        Balances(18)["A"].Should().Be(0);
+        foreach (var order in new[] { StepAfterInterest, StepLast })
+        {
+            var request = Request(Fixed("A", 6.5, through), Rest());
+            request.Deal.UnifiedWaterfall!.ExecutionOrder = order;
+            Check(Ok(request), i => Split(i, ("A", i < 18 ? 0.065 : 0)));
+        }
+
+        // The same beside a share paid after the date's payments.
+        Check(Ok(Request(Fixed("A", 6.5, through), Ratio("C", 50, "after"), Rest())),
+            i => Split(i, ("A", i < 18 ? 0.065 : 0), ("C", 0.5 * Fraction("C", i + 1))));
+    }
+
+    [Fact]
+    public void A_fixed_share_of_an_interest_only_class_beside_a_remainder_is_paid_to_the_end()
+    {
+        // The remainder is C's here. The IO's notional is not principal of its own.
+        var request = Request(Fixed("IO", 25), Fixed("A", 10), Rest("C"));
+        var cf = Ok(request).TrancheCashflows;
+        for (var i = 0; i < Periods; i++)
+        {
+            var a = i < 18 ? 0.1 : 0;
+            cf["IO"][i].PrepaymentPenalty.Should().BeApproximately(Penalty(i) * 0.25, 1e-6, $"period {i + 1}");
+            cf["A"][i].PrepaymentPenalty.Should().BeApproximately(Penalty(i) * a, 1e-6, $"period {i + 1}");
+            cf["C"][i].PrepaymentPenalty.Should().BeApproximately(Penalty(i) * (0.75 - a), 1e-6, $"period {i + 1}");
+        }
+    }
+
+    [Fact]
+    public void With_no_remainder_a_fixed_share_is_paid_after_its_class_retires()
+    {
+        Check(Ok(Request(Fixed("A", 30), Fixed("IO", 70))), i => Split(i, ("A", 0.3)));
+    }
+
+    [Fact]
+    public void A_shared_class_retired_by_the_first_group_on_a_date_is_still_paid_by_the_second()
+    {
+        // Both groups pay C first, a payment each a date: of its 15, group 1 pays the last on the 8th date.
+        var request = TwoGroups(Fixed("C", 20), Rest("IO2"));
+        request.Deal.Tranches.RemoveAll(t => t.TrancheName == "C2");
+        request.Deal.Tranches.Single(t => t.TrancheName == "C").OriginalBalance = 15 * Pool / Periods;
+        request.Deal.UnifiedWaterfall!.Steps = Steps("C", "A", "B", "IO", Fixed("IO", 100));
+        var group = request.Deal.UnifiedWaterfall.Groups![0];
+        group.Steps = Steps("C", "A2", "B2", "IO2", Fixed("C", 20), Rest("IO2"));
+        group.SharesClasses = true;
+        var cf = Ok(request).TrancheCashflows;
+        cf["C"][6].Balance.Should().BeApproximately(Pool / Periods, 1);
+        cf["C"][7].Balance.Should().BeApproximately(0, 0.01);
+        for (var i = 0; i < 12; i++)
+            cf["IO2"][i].PrepaymentPenalty.Should()
+                .BeApproximately(Penalty(i) * (i < 8 ? 0.8 : 1), 1e-6, $"period {i + 1}");
     }
 
     [Fact]
