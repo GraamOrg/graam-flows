@@ -958,6 +958,84 @@ namespace GraamFlows.RulesEngine
             return new PrepaymentPenaltyShare(dynClass, pct);
         }
 
+        // A share that follows class balances: multiplierPct x balance(className) / sum of balances(of),
+        // the balances taken "before" or "after" the date's payments.
+        protected PrepaymentPenaltyShare PENALTY_RATIO(string className, double multiplierPct, string balances,
+            params string[] of)
+        {
+            var target = PenaltyClass(className);
+            if (!double.IsFinite(multiplierPct) || multiplierPct <= 0)
+                throw new DealModelingException(DynamicGroup.Deal.DealName,
+                    $"The prepayment penalty share of '{className}' multiplies its balance ratio by " +
+                    $"{multiplierPct}%; state a percent more than 0.");
+            var after = string.Equals(balances, "after", StringComparison.OrdinalIgnoreCase);
+            if (!after && !string.Equals(balances, "before", StringComparison.OrdinalIgnoreCase))
+                throw new DealModelingException(DynamicGroup.Deal.DealName,
+                    $"The prepayment penalty share of '{className}' takes its ratio on balances '{balances}'. " +
+                    "State \"before\" or \"after\" the date's payments.");
+            if (of.Distinct(StringComparer.Ordinal).Count() != of.Length)
+                throw new DealModelingException(DynamicGroup.Deal.DealName,
+                    $"The balance ratio of '{className}'s prepayment penalty share names a class twice.");
+            if (!of.Contains(className, StringComparer.Ordinal))
+                throw new DealModelingException(DynamicGroup.Deal.DealName,
+                    $"The balance ratio of '{className}'s prepayment penalty share does not name '{className}' " +
+                    "among the classes its balance is divided by.");
+            var classes = of.Select(name =>
+            {
+                var dc = DynamicGroup.ClassByName(name) ?? throw new DealModelingException(DynamicGroup.Deal.DealName,
+                    $"The balance ratio of '{className}'s prepayment penalty share names '{name}', a class this " +
+                    $"deal does not carry in group '{DynamicGroup.GroupNum}'.");
+                // An interest-only class's notional and an exchange class's balance are set after the
+                // waterfall runs, and neither is principal of the group's own.
+                if (DynamicGroup.DealClasses?.Contains(dc) != true &&
+                    !DynamicGroup.OutsideOvercollateralizationClasses.Contains(dc))
+                    throw new DealModelingException(DynamicGroup.Deal.DealName,
+                        $"The balance ratio of '{className}'s prepayment penalty share names '{name}', which is not " +
+                        "a class with a principal balance of its own (an interest-only, exchange, residual or " +
+                        "certificate class).");
+                if (dc.DealStructure.GroupNum == "0" && DynamicGroup.DynamicDeal?.DynamicGroups.Count() > 1)
+                    throw new DealModelingException(DynamicGroup.Deal.DealName,
+                        $"The balance ratio of '{className}'s prepayment penalty share names '{name}', a class " +
+                        "several collateral groups pay. Its balance before or after the date's payments is not " +
+                        "one group's to read, so this is not supported.");
+                return dc;
+            }).ToList();
+            return new PrepaymentPenaltyShare(target, multiplierPct)
+                { Ratio = new PrepaymentPenaltyRatio(classes, after) };
+        }
+
+        // The class that takes what the other shares leave.
+        protected PrepaymentPenaltyShare PENALTY_REMAINING(string className) =>
+            new(PenaltyClass(className), 0) { Remaining = true };
+
+        // A share paid on the first N Distribution Dates of its class, and nothing after.
+        protected PrepaymentPenaltyShare PENALTY_THROUGH(PrepaymentPenaltyShare share, int throughPeriod)
+        {
+            var name = share.Target.Tranche.TrancheName;
+            if (throughPeriod < 1)
+                throw new DealModelingException(DynamicGroup.Deal.DealName,
+                    $"The prepayment penalty share of '{name}' is paid through period {throughPeriod}; the first " +
+                    "Distribution Date is period 1.");
+            if (share.Remaining)
+                throw new DealModelingException(DynamicGroup.Deal.DealName,
+                    $"'{name}' takes the remaining prepayment penalties through period {throughPeriod}, so " +
+                    "nothing would take them after it. State it with no last period.");
+            return share.Through(throughPeriod);
+        }
+
+        private DynamicClass PenaltyClass(string className)
+        {
+            var dc = DynamicGroup.ClassByName(className) ?? throw new DealModelingException(
+                DynamicGroup.Deal.DealName,
+                $"A prepayment penalty share names '{className}', a class this deal does not carry in group " +
+                $"'{DynamicGroup.GroupNum}'. Check the share's tranche against the tranche roster.");
+            if (dc.DynamicTranches.Count != 1)
+                throw new DealModelingException(DynamicGroup.Deal.DealName,
+                    $"A prepayment penalty share names '{className}', a class of {dc.DynamicTranches.Count} " +
+                    "tranches. Name the tranche the penalty is paid to.");
+            return dc;
+        }
+
         protected void SET_PENALTY_STRUCT(params PrepaymentPenaltyShare[] shares)
         {
             if (shares == null || shares.Length == 0)
@@ -968,8 +1046,26 @@ namespace GraamFlows.RulesEngine
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
                     $"'{duplicate.Key.Tranche.TrancheName}' is named by two prepayment penalty shares. " +
                     "Name each class once, with its whole share.");
+            var remaining = shares.Where(s => s.Remaining).Select(s => s.Target.Tranche.TrancheName).ToList();
+            if (remaining.Count > 1)
+                throw new DealModelingException(DynamicGroup.Deal.DealName,
+                    $"'{string.Join("' and '", remaining)}' each take the remaining prepayment penalties. One class does.");
+            var varying = shares.FirstOrDefault(s => s.Ratio != null || s.ThroughPeriod != null);
+            if (varying != null && remaining.Count == 0)
+                throw new DealModelingException(DynamicGroup.Deal.DealName,
+                    $"The prepayment penalty share of '{varying.Target.Tranche.TrancheName}' changes from date to " +
+                    "date, and no class takes the remaining penalties, so part of them would be paid to no one. " +
+                    "State the class that takes them (\"remaining\": true).");
+            // Fixed shares are all paid on the first date, so more than 100% of them is a misstatement.
+            // Ratios are not known until the date: there the shares are met in order until none is left.
+            var fixedTotal = shares.Where(s => s.Ratio == null).Sum(s => s.Pct);
+            if (remaining.Count > 0 && fixedTotal > 100.0 + PrepaymentPenaltyAllocation.TotalTolerancePct)
+                throw new DealModelingException(DynamicGroup.Deal.DealName,
+                    "The fixed prepayment penalty shares of " +
+                    $"'{string.Join("', '", shares.Where(s => s.Ratio == null && !s.Remaining).Select(s => s.Target.Tranche.TrancheName))}' " +
+                    $"total {fixedTotal}%, more than the penalties collected.");
             var total = shares.Sum(s => s.Pct);
-            if (Math.Abs(total - 100.0) > PrepaymentPenaltyAllocation.TotalTolerancePct)
+            if (remaining.Count == 0 && Math.Abs(total - 100.0) > PrepaymentPenaltyAllocation.TotalTolerancePct)
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
                     $"The prepayment penalty shares total {total}%, not 100%. A document pays all the " +
                     "penalties it collects; state where each part goes.");

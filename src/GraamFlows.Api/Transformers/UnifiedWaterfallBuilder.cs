@@ -1305,9 +1305,10 @@ public static class UnifiedWaterfallBuilder
 
     /// <summary>
     ///     The rule for a PREPAYMENT_PENALTY step: one share per class it names. A step with no
-    ///     share, a share naming no class, or a share outside (0, 100] is refused here; a class the
-    ///     deal does not carry and shares that do not total 100% are refused by the engine
-    ///     (SET_PENALTY_STRUCT), which resolves the names.
+    ///     share, a share naming no class, a fixed share outside (0, 100] and a share that is not
+    ///     exactly one of a percent, a ratio and the remainder are refused here; a class the
+    ///     deal does not carry and shares that do not pay out all the penalties are refused by the
+    ///     engine (SET_PENALTY_STRUCT), which resolves the names.
     /// </summary>
     private static PayRuleDto BuildPrepaymentPenaltyRule(WaterfallStepDto step, string groupName, ref int priority)
     {
@@ -1321,12 +1322,8 @@ public static class UnifiedWaterfallBuilder
             var share = step.Shares[i];
             if (string.IsNullOrWhiteSpace(share.Tranche))
                 throw new InvalidOperationException($"PREPAYMENT_PENALTY share {i + 1} names no tranche.");
-            if (!double.IsFinite(share.Pct) || share.Pct <= 0 || share.Pct > 100)
-                throw new InvalidOperationException(
-                    $"PREPAYMENT_PENALTY share {i + 1} ('{share.Tranche}') is {share.Pct}%; a share is " +
-                    "more than 0 and at most 100.");
-            shareDsl.Add(
-                $"PENALTY_SHARE(SINGLE('{share.Tranche}'), {share.Pct.ToString("R", System.Globalization.CultureInfo.InvariantCulture)})");
+            var dsl = PenaltyShareDsl(share, $"PREPAYMENT_PENALTY share {i + 1} ('{share.Tranche}')");
+            shareDsl.Add(share.ThroughPeriod is { } last ? $"PENALTY_THROUGH({dsl}, {last})" : dsl);
         }
 
         return new PayRuleDto
@@ -1336,6 +1333,72 @@ public static class UnifiedWaterfallBuilder
             Formula = $"SET_PENALTY_STRUCT({string.Join(", ", shareDsl)})",
             Priority = priority++
         };
+    }
+
+    /// <summary>One share of a PREPAYMENT_PENALTY step: a fixed percent, a balance ratio, or what remains.</summary>
+    private static string PenaltyShareDsl(PrepaymentPenaltyShareDto share, string label)
+    {
+        static string Number(double x) => x.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+
+        if ((share.Pct != null ? 1 : 0) + (share.Ratio != null ? 1 : 0) + (share.Remaining ? 1 : 0) > 1)
+            throw new InvalidOperationException(
+                $"{label} states more than one of pct, ratio and remaining. State one.");
+        if (share.ThroughPeriod is { } last)
+        {
+            if (last < 1)
+                throw new InvalidOperationException(
+                    $"{label} states throughPeriod {last}; the first Distribution Date is period 1.");
+            if (share.Remaining)
+                throw new InvalidOperationException(
+                    $"{label} takes the remaining penalties and states throughPeriod {last}: nothing would take " +
+                    "them after it. Leave throughPeriod out.");
+        }
+
+        if (share.Remaining)
+            return $"PENALTY_REMAINING('{share.Tranche}')";
+        if (share.Ratio is not { } ratio)
+        {
+            var pct = share.Pct ?? 0;
+            if (!double.IsFinite(pct) || pct <= 0 || pct > 100)
+                throw new InvalidOperationException(
+                    $"{label} is {pct}%; a share is more than 0 and at most 100.");
+            return $"PENALTY_SHARE(SINGLE('{share.Tranche}'), {Number(pct)})";
+        }
+
+        if (ratio.MultiplierPct is not { } multiplier || !double.IsFinite(multiplier) || multiplier <= 0)
+            throw new InvalidOperationException(
+                $"{label} states a ratio with multiplierPct {ratio.MultiplierPct?.ToString() ?? "unstated"}. State the " +
+                "percent the balance ratio is multiplied by, more than 0 (100 for the ratio itself).");
+        var balances = ratio.Balances?.Trim().ToLowerInvariant();
+        if (balances is not ("before" or "after"))
+            throw new InvalidOperationException(
+                $"{label} states a ratio on balances '{ratio.Balances}'. State \"before\" or \"after\": whether the " +
+                "ratio's balances are taken before or after the date's payments. Neither is assumed.");
+        if (ratio.Classes is not { Count: > 0 } classes || classes.Any(string.IsNullOrWhiteSpace))
+            throw new InvalidOperationException(
+                $"{label} states a ratio with no classes, or an unnamed one. Name every class whose balance is in " +
+                "the denominator.");
+        return $"PENALTY_RATIO('{share.Tranche}', {Number(multiplier)}, '{balances}', " +
+               $"{string.Join(", ", classes.Select(c => $"'{c}'"))})";
+    }
+
+    /// <summary>
+    ///     Refuse a dated penalty share of a class with no first Payment Date: its periods would be counted
+    ///     from the projection date. Shared by the API controller and the CLI runner.
+    /// </summary>
+    public static void ValidatePenaltyPeriods(DealDto dto)
+    {
+        if (dto.UnifiedWaterfall == null || dto.GroupFirstPayDates is { Count: > 0 })
+            return;
+        var undated = dto.Tranches.Where(t => t.FirstPayDate == null).Select(t => t.TrancheName)
+            .ToHashSet(StringComparer.Ordinal);
+        var share = GroupSteps(dto.UnifiedWaterfall).SelectMany(g => g.Steps)
+            .SelectMany(s => s.Shares ?? new List<PrepaymentPenaltyShareDto>())
+            .FirstOrDefault(s => s.ThroughPeriod != null && undated.Contains(s.Tranche));
+        if (share != null)
+            throw new InvalidOperationException(
+                $"The PREPAYMENT_PENALTY share of '{share.Tranche}' states throughPeriod {share.ThroughPeriod}, " +
+                "counted from the class's first Payment Date, and the class states none. State its firstPayDate.");
     }
 
     /// <summary>
