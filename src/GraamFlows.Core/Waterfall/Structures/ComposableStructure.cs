@@ -629,6 +629,12 @@ public class ComposableStructure : BaseStructure
     ///     senior took 95,082,307 of 95,082,307 distributed interest and B through the
     ///     subordinated notes received zero, forever (#4848).
     ///
+    ///     A class paid on another day of the deal's first pay month is capped at one period before
+    ///     its OWN first Payment Date (graam-flows#254, #250): one first paid on the 16th, in a deal
+    ///     first paid on the 20th, accrues from the 16th. A class whose first Payment Date is in
+    ///     another month keeps the deal's: its collateral is dated from the deal's first month
+    ///     (`groupFirstPayDates` states a group that starts later).
+    ///
     ///     Only a stub LONGER than one period moves — the cap is `max(settle, firstPay - 1
     ///     period)`. A deal whose cut-off sits the usual month before its first payment, and
     ///     a deliberately SHORT first period (settlement a few days before the first pay
@@ -645,9 +651,11 @@ public class ComposableStructure : BaseStructure
         // (GraamFlows.Waterfall and GraamFlows.Domain) and this file resolves the name to
         // the former, so an OfType<Tranche>() here silently matches none of the latter —
         // which is what the deal actually holds.
-        var onePeriodBefore = firstPayActual.AddMonths(-1);
         foreach (var tranche in deal.Tranches)
         {
+            var own = tranche.FirstPayDate;
+            var sameMonth = own.Year == firstPayActual.Year && own.Month == firstPayActual.Month;
+            var onePeriodBefore = (sameMonth ? own : firstPayActual).AddMonths(-1);
             if (tranche.FirstSettleDate < onePeriodBefore)
                 tranche.FirstSettleDate = onePeriodBefore;
         }
