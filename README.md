@@ -563,7 +563,24 @@ A deal pays the penalties with a `PREPAYMENT_PENALTY` step after `INTEREST`, nam
 { "type": "PREPAYMENT_PENALTY", "shares": [{ "tranche": "IO", "pct": 100 }] }
 ```
 
-Each class is paid its share whole, as interest: it is in the class's `interest` and also reported as its `prepaymentPenalty`. A penalty no step pays, a step with no shares, shares that do not total 100, a class the deal does not carry, and a step ahead of `INTEREST` are refused.
+A share can also follow class balances, end after a number of dates, or take what the others leave:
+
+```json
+{ "type": "PREPAYMENT_PENALTY", "shares": [
+  { "tranche": "AJ", "throughPeriod": 60,
+    "ratio": { "multiplierPct": 60, "classes": ["AC", "AD", "AJ"], "balances": "after" } },
+  { "tranche": "IO", "remaining": true }
+] }
+```
+
+- `ratio` pays `multiplierPct` percent (it may be over 100) x the class's balance / the sum of the balances of `classes`, which include the class. `balances` is `"before"` or `"after"` the date's payments, and has no default. After means after every step and any redemption on that date, wherever the step is in the order. A retired class is paid nothing.
+- `throughPeriod` is the last Distribution Date the share is paid on, counted by month from the class's `firstPayDate` (period 1); absent, there is no limit. A fixed `pct` can state it too.
+- `pct` beside a `remaining` class is paid only while its class is outstanding: on each date the class opens with a balance, the date it retires on included. After that its part goes to the `remaining` class. This does not apply to a class with no principal balance of its own, such as an interest-only class. With no `remaining` class, a `pct` share is paid whether or not its class is retired.
+- `remaining` takes whatever is left, and is needed by any `ratio` or `throughPeriod`. The other shares then need not total 100. If they come to more than the penalties (a multiplier over 100 can do this), they are paid in the order stated until the penalties run out, and the `remaining` class gets nothing. That order is this engine's rule: the offering documents reviewed do not address the case. The total paid is always the penalties collected.
+
+Refused, with the class named: a share stating more than one of `pct`, `ratio` and `remaining`; a ratio or dated share with no `remaining` class, or two of them; fixed shares over 100 in total; a `remaining` share with a `throughPeriod`; a `throughPeriod` under 1, or on a class with no `firstPayDate`; and a ratio with no positive multiplier, no `balances`, an unknown field, or `classes` that leave out the paid class, repeat one, or name one that has no principal balance of its own or is paid by several collateral groups.
+
+Each class is paid its share whole, as interest: it is in the class's `interest` and also reported as its `prepaymentPenalty`. A penalty no step pays, a step with no shares, shares that do not total 100 with no `remaining` class, a class the deal does not carry, and a step ahead of `INTEREST` are refused.
 
 ### Excess spread covering losses
 

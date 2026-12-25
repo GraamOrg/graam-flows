@@ -44,4 +44,13 @@ public static class PayCalendar
         var since = (date.Year - firstPayDate.Year) * 12 + (date.Month - firstPayDate.Month);
         return since >= 0 && since % Math.Max(1, monthsPerPeriod) == 0;
     }
+
+    /// <summary>
+    ///     Which distribution <paramref name="date" /> is, by month: 1 in the first pay month, 0 before it.
+    /// </summary>
+    public static int PeriodNumber(DateTime date, DateTime firstPayDate, int payFrequency)
+    {
+        var since = (date.Year - firstPayDate.Year) * 12 + (date.Month - firstPayDate.Month);
+        return since < 0 ? 0 : since / MonthsPerPeriod(payFrequency) + 1;
+    }
 }

@@ -469,6 +469,8 @@ public class ComposableStructure : BaseStructure
                     dealTerminated = true;
                 }
 
+                PayPenaltiesAfterPayments(dynGroup, adjPeriodCf);
+
                 // After every step AND any termination payoff: everything the residual received on
                 // this Payment Date is on its cashflow, so the hurdle splits all of it.
                 incentiveFee?.Apply(dynGroup, adjPeriodCf.CashflowDate);
@@ -1018,18 +1020,36 @@ public class ComposableStructure : BaseStructure
     ///     <see cref="IPayable.PayInterest" />: that pays a class up to the interest it is due, and a
     ///     penalty is due to none (<see cref="PrepaymentPenaltyAllocation" />).
     /// </summary>
-    private static void PayPrepaymentPenaltyStep(DynamicGroup dynGroup, PeriodCashflows periodCf)
+    private void PayPrepaymentPenaltyStep(DynamicGroup dynGroup, PeriodCashflows periodCf)
     {
         var penalty = periodCf.PrepaymentPenalty;
         if (penalty == 0 || dynGroup.PrepaymentPenaltyAllocation is not { } allocation)
             return;
-        foreach (var share in allocation.Shares)
+        foreach (var (target, pct) in allocation.Split(periodCf.CashflowDate, _penaltyOpening))
         {
-            var amount = penalty * share.Pct / 100.0;
-            var cf = share.Target.DynamicTranches[0].GetCashflow(periodCf.CashflowDate);
+            var amount = penalty * pct / 100.0;
+            var cf = target.DynamicTranches[0].GetCashflow(periodCf.CashflowDate);
             cf.Interest += amount;
             cf.PrepaymentPenalty += amount;
         }
+    }
+
+    /// <summary>The balances the period opened with that a penalty share reads, or null when none does.</summary>
+    private IReadOnlyDictionary<DynamicClass, double>? _penaltyOpening;
+
+    /// <summary>
+    ///     Pays the penalties whose shares read balances after the date's payments, wherever the step
+    ///     sits in the order. Called after the last step and any redemption, which are payments too.
+    /// </summary>
+    private void PayPenaltiesAfterPayments(DynamicGroup dynGroup, PeriodCashflows periodCf)
+    {
+        if (dynGroup.PrepaymentPenaltyAllocation is not { PaidAfterPayments: true })
+            return;
+        var before = _cashLedger != null ? CashRecorded(dynGroup, periodCf.CashflowDate) : 0.0;
+        PayPrepaymentPenaltyStep(dynGroup, periodCf);
+        _cashLedger?.Collect(periodCf.PrepaymentPenalty);
+        _cashLedger?.Record("PREPAYMENT_PENALTY", periodCf.CashflowDate, periodCf.PrepaymentPenalty,
+            CashRecorded(dynGroup, periodCf.CashflowDate) - before);
     }
 
     private static readonly IReadOnlyDictionary<string, StepEffect> StepEffects =
@@ -1726,6 +1746,8 @@ public class ComposableStructure : BaseStructure
         PeriodCashflows adjPeriodCf, List<TriggerValue> triggerValues, IFormulaExecutor formulaExecutor,
         IPayRuleExecutor payRuleExecutor, List<string> executionOrder)
     {
+        // Read before any payment: the penalty shares that depend on balances as the date opened.
+        _penaltyOpening = dynGroup.PrepaymentPenaltyAllocation?.OpeningBalances(adjPeriodCf.CashflowDate);
         var cfAlloc = BeginPeriod(deal, dynGroup, adjPeriodCf);
         _paidPastBalance = 0;
         _ocReleasePaid = 0;
@@ -1983,6 +2005,9 @@ public class ComposableStructure : BaseStructure
                     break;
 
                 case "PREPAYMENT_PENALTY":
+                    // Shares on balances after the date's payments: paid by PayPenaltiesAfterPayments.
+                    if (dynGroup.PrepaymentPenaltyAllocation is { PaidAfterPayments: true })
+                        continue;
                     // The penalties are cash of their own, collected and paid in this step: the
                     // ledger takes them in here, so the step's line shows them used and paid.
                     if (ledger != null && adjPeriodCf.PrepaymentPenalty != 0)

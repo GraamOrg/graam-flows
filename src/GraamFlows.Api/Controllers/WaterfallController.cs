@@ -484,6 +484,7 @@ public class WaterfallController : ControllerBase
 
             UnifiedWaterfallBuilder.ValidateGroups(dto.UnifiedWaterfall, dto.DealName,
                 deal.CashflowEngine == "ComposableStructure");
+            UnifiedWaterfallBuilder.ValidatePenaltyPeriods(dto);
             deal.AccretingPassThroughs = UnifiedWaterfallBuilder.AccretingPassThroughs(dto.UnifiedWaterfall,
                 dto.Tranches.Select(t => t.TrancheName), dto.DealName, deal.CashflowEngine == "ComposableStructure");
             if (dto.UnifiedWaterfall.Groups is { Count: > 0 } && dealStructures != null && dealStructures.Any())

@@ -1595,19 +1595,63 @@ public class WaterfallStepDto
 
     /// <summary>
     ///     For PREPAYMENT_PENALTY: the classes the collateral's prepayment penalties are paid to,
-    ///     each its percent, totalling 100 ("pay 100% of any Prepayment Penalties ... to Class IO").
+    ///     each its percent, totalling 100 ("pay 100% of any Prepayment Penalties ... to Class IO"),
+    ///     or with one class taking what the others leave (<see cref="PrepaymentPenaltyShareDto.Remaining" />).
     ///     Paid as interest, after INTEREST in the execution order.
     /// </summary>
     public List<PrepaymentPenaltyShareDto>? Shares { get; set; }
 }
 
-/// <summary>One class's share of the prepayment penalties (<see cref="WaterfallStepDto.Shares" />).</summary>
+/// <summary>
+///     One class's share of the prepayment penalties (<see cref="WaterfallStepDto.Shares" />): one of
+///     <see cref="Pct" />, <see cref="Ratio" /> and <see cref="Remaining" />.
+/// </summary>
 public class PrepaymentPenaltyShareDto
 {
     public string Tranche { get; set; } = "";
 
-    /// <summary>The share, in percent: 100 pays the class every penalty.</summary>
-    public double Pct { get; set; }
+    /// <summary>
+    ///     A fixed share, in percent: 100 pays the class every penalty. Beside a <see cref="Remaining" />
+    ///     class, a class with a principal balance of its own is paid it only while outstanding: on dates
+    ///     it opens with a balance, the one it retires on included. Its part then goes to the remainder.
+    /// </summary>
+    public double? Pct { get; set; }
+
+    /// <summary>A share that follows class balances (graam-flows#248).</summary>
+    public PrepaymentPenaltyRatioDto? Ratio { get; set; }
+
+    /// <summary>
+    ///     The share is paid on the class's first this many Distribution Dates and is 0 after ("for the
+    ///     first 60 Distribution Dates and $0 thereafter"), counted from its firstPayDate. Absent: no limit.
+    /// </summary>
+    public int? ThroughPeriod { get; set; }
+
+    /// <summary>
+    ///     The class takes what the other shares leave ("any remaining Prepayment Penalties to Class IO").
+    ///     The other shares then need not total 100, and are paid in the order stated until the penalties
+    ///     run out (an engine rule: documents do not say what happens then). Needed by any share with a ratio or a last period.
+    /// </summary>
+    public bool Remaining { get; set; }
+}
+
+/// <summary>
+///     A penalty share of multiplierPct percent x the class's balance / the sum of the named classes'
+///     balances. A field it does not know is refused: a misspelt one would change the share.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public class PrepaymentPenaltyRatioDto
+{
+    /// <summary>The percent the ratio is multiplied by; it may be over 100.</summary>
+    public double? MultiplierPct { get; set; }
+
+    /// <summary>The classes of the denominator, the paid class among them.</summary>
+    public List<string>? Classes { get; set; }
+
+    /// <summary>
+    ///     "before" or "after": whether the balances are taken before or after the date's payments.
+    ///     Documents differ, so it is required.
+    /// </summary>
+    public string? Balances { get; set; }
 }
 
 /// <summary>
