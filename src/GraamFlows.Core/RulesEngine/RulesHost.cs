@@ -968,7 +968,18 @@ namespace GraamFlows.RulesEngine
         // A share that follows class balances: multiplierPct x balance(className) / sum of balances(of),
         // the balances taken "before" or "after" the date's payments.
         protected PrepaymentPenaltyShare PENALTY_RATIO(string className, double multiplierPct, string balances,
-            params string[] of)
+            params string[] classes) =>
+            PenaltyRatio(className, multiplierPct, balances, new[] { className }, classes);
+
+        // The same share by the balances of other classes: the first numeratorCount names are the
+        // numerator's, the rest the denominator's.
+        protected PrepaymentPenaltyShare PENALTY_RATIO_OF(string className, double multiplierPct, string balances,
+            int numeratorCount, params string[] names) =>
+            PenaltyRatio(className, multiplierPct, balances, names.Take(numeratorCount).ToArray(),
+                names.Skip(numeratorCount).ToArray());
+
+        private PrepaymentPenaltyShare PenaltyRatio(string className, double multiplierPct, string balances,
+            string[] numerator, string[] of)
         {
             var target = PenaltyClass(className);
             if (!double.IsFinite(multiplierPct) || multiplierPct <= 0)
@@ -980,12 +991,13 @@ namespace GraamFlows.RulesEngine
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
                     $"The prepayment penalty share of '{className}' takes its ratio on balances '{balances}'. " +
                     "State \"before\" or \"after\" the date's payments.");
-            if (of.Distinct(StringComparer.Ordinal).Count() != of.Length)
+            if (of.Distinct(StringComparer.Ordinal).Count() != of.Length ||
+                numerator.Distinct(StringComparer.Ordinal).Count() != numerator.Length)
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
                     $"The balance ratio of '{className}'s prepayment penalty share names a class twice.");
-            if (!of.Contains(className, StringComparer.Ordinal))
+            if (numerator.FirstOrDefault(n => !of.Contains(n, StringComparer.Ordinal)) is { } outside)
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
-                    $"The balance ratio of '{className}'s prepayment penalty share does not name '{className}' " +
+                    $"The balance ratio of '{className}'s prepayment penalty share does not name '{outside}' " +
                     "among the classes its balance is divided by.");
             var classes = of.Select(name =>
             {
@@ -1007,7 +1019,10 @@ namespace GraamFlows.RulesEngine
                 return dc;
             }).ToList();
             return new PrepaymentPenaltyShare(target, multiplierPct)
-                { Ratio = new PrepaymentPenaltyRatio(classes, after) };
+            {
+                Ratio = new PrepaymentPenaltyRatio(
+                    numerator.Select(n => classes[Array.IndexOf(of, n)]).ToList(), classes, after)
+            };
         }
 
         // The class that takes what the other shares leave.
@@ -1057,7 +1072,8 @@ namespace GraamFlows.RulesEngine
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
                     $"'{string.Join("' and '", remaining)}' each take the remaining prepayment penalties. One class does.");
             var varying = shares.FirstOrDefault(s => s.Ratio != null || s.ThroughPeriod != null);
-            if (varying != null && remaining.Count == 0)
+            var covers = remaining.Count == 0 && PrepaymentPenaltyAllocation.RatiosCoverAll(shares);
+            if (varying != null && remaining.Count == 0 && !covers)
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
                     $"The prepayment penalty share of '{varying.Target.Tranche.TrancheName}' changes from date to " +
                     "date, and no class takes the remaining penalties, so part of them would be paid to no one. " +
@@ -1071,7 +1087,7 @@ namespace GraamFlows.RulesEngine
                     $"'{string.Join("', '", shares.Where(s => s.Ratio == null && !s.Remaining).Select(s => s.Target.Tranche.TrancheName))}' " +
                     $"total {fixedTotal}%, more than the penalties collected.");
             var total = shares.Sum(s => s.Pct);
-            if (remaining.Count == 0 && Math.Abs(total - 100.0) > PrepaymentPenaltyAllocation.TotalTolerancePct)
+            if (remaining.Count == 0 && !covers && Math.Abs(total - 100.0) > PrepaymentPenaltyAllocation.TotalTolerancePct)
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
                     $"The prepayment penalty shares total {total}%, not 100%. A document pays all the " +
                     "penalties it collects; state where each part goes.");

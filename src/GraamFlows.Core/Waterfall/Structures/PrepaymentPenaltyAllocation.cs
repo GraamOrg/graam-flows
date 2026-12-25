@@ -1,4 +1,5 @@
 using GraamFlows.Objects.Util;
+using GraamFlows.Util;
 
 namespace GraamFlows.Waterfall.Structures;
 
@@ -7,11 +8,16 @@ namespace GraamFlows.Waterfall.Structures;
 ///     ("a fraction, the numerator of which is the Class Principal Balance of such Class ... and the
 ///     denominator of which is the aggregate of the Class Principal Balances of Classes ...").
 /// </summary>
-/// <param name="Classes">The classes of the denominator. The paid class is one of them.</param>
+/// <param name="Of">
+///     The classes of the numerator: the paid class, or those an interest-only class is paid by the balances
+///     of ("the numerator of which is the Class Principal Balance of Class BA", paid to its strip XA).
+/// </param>
+/// <param name="Classes">The classes of the denominator. Those of the numerator are among them.</param>
 /// <param name="AfterPayments">
 ///     True: balances after everything the date pays, a redemption included. False: as the date opened.
 /// </param>
-public record PrepaymentPenaltyRatio(IReadOnlyList<DynamicClass> Classes, bool AfterPayments);
+public record PrepaymentPenaltyRatio(IReadOnlyList<DynamicClass> Of, IReadOnlyList<DynamicClass> Classes,
+    bool AfterPayments);
 
 /// <summary>One class's share of the collateral's prepayment penalties.</summary>
 public class PrepaymentPenaltyShare
@@ -56,6 +62,12 @@ public class PrepaymentPenaltyAllocation
     /// <summary>How far the shares may total from 100% (rounding in a stated split).</summary>
     public const double TotalTolerancePct = 1e-6;
 
+    /// <summary>
+    ///     How far ratios that cover a denominator may total from 100% on a date: a class under
+    ///     <see cref="Retired" /> is paid nothing, and is still in the denominator.
+    /// </summary>
+    private const double RatioTolerancePct = 1e-3;
+
     /// <summary>A balance under half a cent is a retired class's.</summary>
     private const double Retired = 0.005;
 
@@ -95,6 +107,20 @@ public class PrepaymentPenaltyAllocation
         share.Target.DynamicGroup.HasOwnPrincipal(share.Target);
 
     /// <summary>
+    ///     Whether the shares are, between them, one denominator's every class once over it, at 100% and on
+    ///     balances before payments: they total 100% on every date any of those classes is outstanding.
+    /// </summary>
+    public static bool RatiosCoverAll(IReadOnlyCollection<PrepaymentPenaltyShare> shares)
+    {
+        if (shares.Any(s => s.Ratio is not { AfterPayments: false } || s.Pct != 100 || s.ThroughPeriod != null))
+            return false;
+        var denominator = shares.First().Ratio!.Classes.ToHashSet();
+        var numerators = shares.SelectMany(s => s.Ratio!.Of).ToList();
+        return shares.All(s => denominator.SetEquals(s.Ratio!.Classes)) &&
+               numerators.Count == denominator.Count && denominator.SetEquals(numerators);
+    }
+
+    /// <summary>
     ///     Each class's percent of the penalties on a date. With a class taking what remains, the other
     ///     shares are met in the order stated, each from what the ones before it left, so the total is
     ///     always 100%.
@@ -104,7 +130,17 @@ public class PrepaymentPenaltyAllocation
     {
         var remaining = Shares.FirstOrDefault(s => s.Remaining);
         if (remaining == null)
-            return Shares.Select(s => (s.Target, s.Pct));
+        {
+            if (Shares.All(s => s.Ratio == null))
+                return Shares.Select(s => (s.Target, s.Pct));
+            var ratios = Shares.Select(s => (s.Target, Pct: PctOn(s, cashflowDate, openingBalances))).ToList();
+            var total = ratios.Sum(s => s.Pct);
+            if (Math.Abs(total - 100.0) > RatioTolerancePct)
+                throw new DealModelingException(Shares[0].Target.DynamicGroup.Deal.DealName,
+                    $"The prepayment penalties collected on {cashflowDate:yyyy-MM-dd} are allocated by the balances of " +
+                    $"classes that are all retired, and no class takes the remainder: {total}% of them would be paid.");
+            return ratios.Where(s => s.Pct > 0);
+        }
 
         var left = 100.0;
         var split = new List<(DynamicClass, double)>();
@@ -135,8 +171,8 @@ public class PrepaymentPenaltyAllocation
         if (share.Ratio is not { } ratio)
             return EndsAtRetirement(share) && openingBalances![share.Target] < Retired ? 0 : share.Pct;
         double Balance(DynamicClass c) => ratio.AfterPayments ? c.Balance : openingBalances![c];
-        var own = Balance(share.Target);
-        // The class is one of the denominator's, so a balance of its own is never over zero.
+        var own = ratio.Of.Sum(c => Math.Max(Balance(c), 0));
+        // Its classes are among the denominator's, so a balance of their own is never over zero.
         return own < Retired ? 0 : share.Pct * own / ratio.Classes.Sum(c => Math.Max(Balance(c), 0));
     }
 }
