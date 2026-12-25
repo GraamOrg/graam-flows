@@ -256,9 +256,8 @@ public class GroupFirstPayDatesTests
             // 46 days from settlement (May 29) to the first payment (July 15), then a month at a time.
             var paid = rows.Select((c, i) => (c.Interest + (priced.Class == "IO" ? 0 : c.ScheduledPrincipal + c.UnscheduledPrincipal))
                                               * Math.Pow(1 + yield / 1200, -(46.0 / 30 + i))).Sum();
-            // Accruing for the second preceding month. The pricing sets both ends of the period back 44 calendar
-            // days: May 2 (from June 15) to June 1 (from July 15), 29 days on 30/360, 27 of them by May 29.
-            var accrued = rows[0].Interest * 27 / 29;
+            // Accruing for the second preceding month: May 1 to June 1, 30 days on 30/360, 28 of them by May 29.
+            var accrued = rows[0].Interest * 28 / 30;
             priced.StartAccrualPeriod.Should().Be(June);
             priced.AccruedInterest.Should().BeApproximately(100 * accrued / rows[0].BeginBalance, 1e-9);
             priced.Price.Should().BeApproximately(100 * paid / rows[0].BeginBalance, 1e-6, "the price of the class's cash");

@@ -304,6 +304,21 @@ public class Cashflow
         return price;
     }
 
+    /// <summary>
+    ///     The accrual date a payment date stands for: the pay delay back from it. On 30/360 each whole 30
+    ///     days of the delay is a calendar month, as the day count has it: a class paid on the 15th for the
+    ///     second preceding month (delay 44) accrues from the 1st to the 1st, 30 days. 44 calendar days
+    ///     back made that 28 to 32 days, by the month. A delay under 30 days, and any other day count, is
+    ///     calendar days.
+    /// </summary>
+    private DateTime BeforeDelay(DateTime date)
+    {
+        var delay = CashFlowStream.PayDelay;
+        if (delay < 30 || CashFlowStream.DayCounter is not (Thirty360Us or Thirty360E or Thirty360Sia or Thirty360Italy))
+            return date.AddDays(-delay);
+        return date.AddMonths(-(delay / 30)).AddDays(-(delay % 30));
+    }
+
     public double AccruedAmount()
     {
         var firstCashflow = CashFlowStream.Cashflows.FirstOrDefault(cf => cf.CashflowDate >= CashFlowStream.SettleDate);
@@ -314,9 +329,8 @@ public class Cashflow
         if (CashFlowStream.StartAccrualPeriod == DateTime.MinValue)
             return 0;
 
-        var delay = -CashFlowStream.PayDelay;
-        var startAccPeriod = CashFlowStream.StartAccrualPeriod.AddDays(delay);
-        var cfDate = firstCashflow.CashflowDate.AddDays(delay);
+        var startAccPeriod = BeforeDelay(CashFlowStream.StartAccrualPeriod);
+        var cfDate = BeforeDelay(firstCashflow.CashflowDate);
 
         if (startAccPeriod >= CashFlowStream.SettleDate)
             return 0;
