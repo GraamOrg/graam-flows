@@ -19,10 +19,15 @@ namespace GraamFlows.Waterfall;
 ///         <item>A sum of interest-only classes: its notional (which grows with the collateral), its Interest
 ///             Accrual Amount, its Deferred Interest Amount, the interest it is paid and the Deferred Interest
 ///             it is paid back are theirs summed.</item>
+///         <item>A sum of both: a principal-bearing class whose balance is the principal-bearing classes' and the
+///             interest-only classes' Deferred Interest Amounts ("The Class Principal Balance of Class MA will
+///             increase or decrease, as applicable, with 100% of the sum of (a) the Class JA Principal Balance and
+///             (b) the Class JI Deferred Interest Amount"). It accretes what neither is paid of its Interest Accrual
+///             Amount, and the Deferred Interest paid back is its principal.</item>
 ///         <item>Its rate is the aggregate's: what its components accrued over what they held.</item>
 ///     </list>
-///     Anything else is refused by name: a share of a component (a strip or a recombination), a component no
-///     accreting step pays, or a sum mixing principal-bearing and interest-only classes.
+///     Anything else is refused by name: a share of a component (a strip or a recombination), or a component no
+///     accreting step pays.
 /// </summary>
 public static class AccretingAggregate
 {
@@ -39,7 +44,7 @@ public static class AccretingAggregate
         var kinds = new Dictionary<string, Kind>(StringComparer.OrdinalIgnoreCase);
         foreach (var cfg in deal.AccretingPassThroughs ?? Array.Empty<AccretingPassThroughConfig>())
         {
-            foreach (var name in cfg.PrincipalClasses)
+            foreach (var name in cfg.PrincipalClasses.Concat(cfg.SubordinateClasses))
                 kinds[name] = Kind.PrincipalBearing;
             if (cfg.IoClass != null)
                 kinds[cfg.IoClass] = Kind.InterestOnly;
@@ -73,36 +78,38 @@ public static class AccretingAggregate
             throw new DealModelingException(deal.DealName,
                 $"Class {name} takes {string.Join(", ", parts.Select(p => $"{p.Proportion * 100:0.####}% of {p.Tranche.Tranche.TrancheName}"))}: " +
                 "a class over accreting classes is modelled only as the sum of whole classes.");
-        if (kindsOf.Distinct().Count() > 1)
-            throw new DealModelingException(deal.DealName,
-                $"Class {name} sums principal-bearing and interest-only accreting classes " +
-                $"({string.Join(", ", components.Select(c => c.Tranche.Tranche.TrancheName))}): it is not modelled.");
-
         var tranches = exchClass.DynamicTranches;
         if (tranches == null || tranches.Count == 0)
             return true;
-        var kind = kindsOf[0]!.Value;
+        var kind = kindsOf.All(k => k == Kind.InterestOnly) ? Kind.InterestOnly : Kind.PrincipalBearing;
         var cfs = components.Select(c => c.Tranche.GetCashflow(date)).ToList();
-        var open = cfs.Sum(cf => cf.BeginBalance);
+        // In a principal-bearing sum, what an interest-only class holds is its Deferred Interest Amount.
+        var deferred = cfs.Select((_, i) => kind == Kind.PrincipalBearing && kindsOf[i] == Kind.InterestOnly).ToList();
+        var open = cfs.Select((cf, i) => deferred[i]
+            ? cf.AccumInterestShortfall - cf.InterestShortfall + cf.InterestShortfallPayback
+            : cf.BeginBalance).Sum();
+        var close = components.Select((c, i) => deferred[i] ? cfs[i].AccumInterestShortfall : c.Tranche.Balance).Sum();
         var tolerance = Math.Max(0.01, 1e-6 * components.Sum(c => c.Tranche.Tranche.OriginalBalance));
         Check(deal, name, date, "opens", exchClass.Balance, open, tolerance);
 
         if (kind == Kind.PrincipalBearing)
-            PayPrincipalBearing(exchClass, tranches, cfs, date);
+            PayPrincipalBearing(exchClass, tranches, cfs.Where((_, i) => !deferred[i]).ToList(),
+                cfs.Where((_, i) => deferred[i]).ToList(), open, date);
         else
-            PayInterestOnly(exchClass, tranches, cfs, components.Sum(c => c.Tranche.Balance), date);
+            PayInterestOnly(exchClass, tranches, cfs, close, date);
 
-        Check(deal, name, date, "closes", exchClass.Balance, components.Sum(c => c.Tranche.Balance), tolerance);
+        Check(deal, name, date, "closes", exchClass.Balance, close, tolerance);
         kinds[name] = kind;
         return true;
     }
 
     private static void PayPrincipalBearing(DynamicClass exchClass, IList<DynamicTranche> tranches,
-        IReadOnlyList<TrancheCashflow> cfs, DateTime date)
+        IReadOnlyList<TrancheCashflow> cfs, IReadOnlyList<TrancheCashflow> interestOnly, double open, DateTime date)
     {
-        var accreted = cfs.Sum(cf => cf.CapitalizedInterest);
-        var interest = cfs.Sum(cf => cf.Interest);
-        var open = cfs.Sum(cf => cf.BeginBalance);
+        // An interest-only component: what it was not paid accretes, and its Deferred Interest paid back is principal.
+        var paidBack = interestOnly.Sum(cf => cf.InterestShortfallPayback);
+        var accreted = cfs.Sum(cf => cf.CapitalizedInterest) + interestOnly.Sum(cf => cf.InterestShortfall);
+        var interest = cfs.Sum(cf => cf.Interest) + interestOnly.Sum(cf => cf.Interest) - paidBack;
         var shares = Shares(tranches);
         for (var i = 0; i < tranches.Count; i++)
         {
@@ -120,7 +127,7 @@ public static class AccretingAggregate
             exchClass.AddToBalance(date, accreted);
         }
 
-        exchClass.Pay(date, cfs.Sum(cf => cf.UnscheduledPrincipal), cfs.Sum(cf => cf.ScheduledPrincipal));
+        exchClass.Pay(date, cfs.Sum(cf => cf.UnscheduledPrincipal) + paidBack, cfs.Sum(cf => cf.ScheduledPrincipal));
     }
 
     private static void PayInterestOnly(DynamicClass exchClass, IList<DynamicTranche> tranches,

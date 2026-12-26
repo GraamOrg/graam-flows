@@ -24,6 +24,11 @@ namespace GraamFlows.Waterfall;
 ///     modelling error and is refused. The tolerance is the offering documents': their rep lines tie to the
 ///     stated Trust Assets to within a few dollars, while the classes' faces are the stated amounts.
 ///     <para>
+///         With <see cref="AccretingPassThroughConfig.SubordinateClasses" />, those classes are the collateral beside
+///         ΣPB + DIA: the IO's notional is ΣPB + DIA, its Interest Accrual Amount is what neither the PB classes nor
+///         they accrue, and each is paid from what is left after the DIA, its interest and then its principal.
+///     </para>
+///     <para>
 ///         Once ΣPB balance + DIA opens a Distribution Date within that tolerance of zero, the group's regular
 ///         classes are retired: they are paid what they still hold, the IO accrues nothing and its notional
 ///         closes at zero, and the collateral's later cash is the Residual's. The equality is no longer
@@ -47,6 +52,7 @@ public static class AccretingPassThroughPeriod
                 "states no accruedInterest: the IO's interest and the classes' rate cap are read from it.");
 
         var pb = cfg.PrincipalClasses.Select(n => Class(deal, dynGroup, cfg, n)).ToList();
+        var subordinate = cfg.SubordinateClasses.Select(n => Class(deal, dynGroup, cfg, n)).ToList();
         var io = cfg.IoClass == null ? null : Class(deal, dynGroup, cfg, cfg.IoClass);
         if (!deferredInterest.TryGetValue(cfg.GroupNum, out var dia))
             dia = cfg.IoDeferredInterestAtClosing;
@@ -63,7 +69,7 @@ public static class AccretingPassThroughPeriod
         // cents over decades, so its group retires long before its collateral does.
         var retired = pb.Sum(c => c.Balance) + dia <= tolerance;
         if (!retired)
-            Check(deal, cfg, date, "opens", pb.Sum(c => c.Balance) + dia, notional, tolerance);
+            Check(deal, cfg, date, "opens", pb.Sum(c => c.Balance) + dia + subordinate.Sum(c => c.Balance), notional, tolerance);
 
         // The group's WACR: the classes' rate cap (collat_net_wac) and the IO's rate.
         var wacr = notional > 0 ? accrued / notional * 1200 : 0;
@@ -76,10 +82,15 @@ public static class AccretingPassThroughPeriod
         var pbIaa = pb.Select(c => !retired && c.Balance > 0 ? c.InterestDue(date, rateProvider, allTranches) : 0)
             .ToList();
         var pbBalance = pb.Sum(c => c.Balance);
+        // The subordinate classes hold the rest of the collateral, and accrue on it after the others retire.
+        var subordinateIaa = subordinate
+            .Select(c => c.Balance > 0 ? c.InterestDue(date, rateProvider, allTranches) : 0).ToList();
+        var ioNotional = subordinate.Count > 0 ? pbBalance + dia : notional;
         var ioIaa = io == null || retired
             ? 0
-            : Math.Max(0, (accrued - pbIaa.Sum()) * notional / (pbBalance + dia));
-        var totalIaa = pbIaa.Sum() + ioIaa;
+            : Math.Max(0, (accrued - pbIaa.Sum() - subordinateIaa.Sum()) * ioNotional / (pbBalance + dia));
+        var withSenior = cfg.SubordinateInterestWithSenior ? subordinateIaa.Sum() : 0;
+        var totalIaa = pbIaa.Sum() + ioIaa + withSenior;
 
         if (cfg.PayOrder is { } order)
         {
@@ -103,6 +114,9 @@ public static class AccretingPassThroughPeriod
             Accrete(pb[i], date);
         }
 
+        if (cfg.SubordinateInterestWithSenior)
+            PayAccruing(subordinate, subordinateIaa.Select(iaa => iaa * share).ToList(), date, rateProvider, allTranches);
+
         var ioPaid = ioIaa * share;
         dia += ioIaa - ioPaid;
         var remaining = Math.Max(0, cash - totalIaa * share);
@@ -124,7 +138,26 @@ public static class AccretingPassThroughPeriod
         remaining -= diaPaid;
         deferredInterest[cfg.GroupNum] = dia;
         if (io != null)
-            PayIo(io, date, notional, retired ? 0 : period.Balance, ioIaa, ioPaid, dia + diaPaid, diaPaid);
+            PayIo(io, date, ioNotional,
+                retired ? 0 : subordinate.Count > 0 ? pb.Sum(c => c.Balance) + dia : period.Balance,
+                ioIaa, ioPaid, dia + diaPaid, diaPaid);
+
+        // The subordinate classes, each in turn: its interest (unless paid above), then its principal.
+        for (var i = 0; i < subordinate.Count; i++)
+        {
+            var c = subordinate[i];
+            if (!cfg.SubordinateInterestWithSenior)
+            {
+                var interest = Math.Min(remaining, subordinateIaa[i]);
+                PayAccruing(new[] { c }, new[] { interest }, date, rateProvider, allTranches);
+                remaining -= interest;
+            }
+
+            var toPrincipal = Math.Min(c.Balance, remaining);
+            if (toPrincipal > 0)
+                c.Pay(date, toPrincipal, 0);
+            remaining -= Math.Max(0, toPrincipal);
+        }
 
         // 4. What is left is the Residual's: "the proceeds of the disposition of any assets remaining …
         // after the Class Principal Balance or Class Notional Balance of each Class of Regular Securities …
@@ -132,8 +165,24 @@ public static class AccretingPassThroughPeriod
         if (remaining > 0)
             PayResidual(dynGroup, date, remaining);
 
-        if (!retired)
-            Check(deal, cfg, date, "closes", pb.Sum(c => c.Balance) + dia, period.Balance, tolerance);
+        // Retired, what the others still held is paid: the subordinate classes alone are the collateral, to within
+        // that and the tolerance it opened with.
+        if (!retired || subordinate.Sum(c => c.Balance) > tolerance)
+            Check(deal, cfg, date, "closes", pb.Sum(c => c.Balance) + dia + subordinate.Sum(c => c.Balance), period.Balance,
+                retired ? 2 * tolerance : tolerance);
+    }
+
+    /// <summary>Pay each accrual class the interest stated for it; the rest of its Interest Accrual Amount accretes.</summary>
+    private static void PayAccruing(IReadOnlyList<DynamicClass> classes, IReadOnlyList<double> interest, DateTime date,
+        IRateProvider rateProvider, List<DynamicTranche> allTranches)
+    {
+        for (var i = 0; i < classes.Count; i++)
+        {
+            if (classes[i].Balance <= 0 && interest[i] <= 0)
+                continue;
+            classes[i].PayInterest(null, date, interest[i], rateProvider, allTranches);
+            Accrete(classes[i], date);
+        }
     }
 
     /// <summary>

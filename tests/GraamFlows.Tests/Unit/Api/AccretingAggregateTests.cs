@@ -199,9 +199,37 @@ public class AccretingAggregateTests
     }
 
     [Fact]
-    public void A_sum_of_principal_bearing_and_interest_only_classes_is_refused_by_name()
+    public void A_sum_of_a_principal_bearing_class_and_its_groups_interest_only_class_is_their_balance_and_deferred_interest()
     {
-        Refusal(Request(("AI", "None", new[] { Whole("A1"), Whole("I1") })))
-            .Should().Contain("Class AI sums principal-bearing and interest-only accreting classes");
+        // The whole of Group 1: its balance is the collateral's, A1's 900 and I1's 100 of Deferred Interest.
+        var request = Request(("MA", "None", new[] { Whole("A1"), Whole("I1") }));
+        request.Deal.Tranches.Single(t => t.TrancheName == "MA").OriginalBalance = 1000;
+        var r = Ok(request);
+        var plain = Ok(Request()).TrancheCashflows;
+        var (ma, a1, i1) = (r.TrancheCashflows["MA"], r.TrancheCashflows["A1"], r.TrancheCashflows["I1"]);
+
+        var pool = Collateral(Groups[0]);
+        pool.Sum(p => p.UnscheduledPrincipal).Should().BeGreaterThan(0);
+        foreach (var p in pool)
+        {
+            var (x, y, z) = (On(ma, p.CashflowDate), On(a1, p.CashflowDate), On(i1, p.CashflowDate));
+            x.Balance.Should().BeApproximately(y.Balance + z.AccumInterestShortfall, 1e-9, $"{p.CashflowDate:d}");
+            x.Balance.Should().BeApproximately(p.Balance, 1e-9, "the two are all of the group's collateral");
+            (x.Interest + x.UnscheduledPrincipal).Should().BeApproximately(p.UnscheduledPrincipal, 1e-9, "and all its cash");
+            (x.Interest + x.CapitalizedInterest).Should().BeApproximately(p.AccruedInterest!.Value, 1e-9,
+                "its Interest Accrual Amount is the collateral's");
+        }
+
+        foreach (var name in new[] { "A1", "I1" })
+            r.TrancheCashflows[name].Select(c => (c.Balance, c.Interest))
+                .Should().Equal(plain[name].Select(c => (c.Balance, c.Interest)), $"{name} is held, not exchanged");
+    }
+
+    [Fact]
+    public void Such_a_sum_whose_original_balance_is_not_theirs_is_refused()
+    {
+        // 1,900.00: the notional counted as principal.
+        Refusal(Request(("MA", "None", new[] { Whole("A1"), Whole("I1") })))
+            .Should().Contain("Class MA opens").And.Contain("not the 1,000.00 its components hold");
     }
 }

@@ -302,6 +302,114 @@ public class AccretingPassThroughTests
     }
 
     /// <summary>
+    ///     A $500 at 6% and an IO over it with $100 of Deferred Interest at closing, then Z $400 at the collateral's
+    ///     7.2%, paid once they are retired (a HECM REMIC's "3. To JS, until the Class JS Deferred Interest Amount is
+    ///     reduced to zero 4. To JZ, up to the Class JZ Interest Accrual Amount … 5. To JZ, … until retired").
+    /// </summary>
+    private static WaterfallRequest WithSubordinate(List<PeriodCashflowDto> rows, string? interest = null)
+    {
+        var request = Request(rows, s =>
+        {
+            s.SubordinateClasses = new() { "Z" };
+            s.SubordinateInterest = interest;
+        });
+        var z = Class("Z", 400, "Fixed", 2);
+        z.FixedCoupon = Wacr;
+        request.Deal.Tranches[0].OriginalBalance = 500;
+        request.Deal.Tranches[1].OriginalBalance = 600;
+        request.Deal.Tranches.Add(z);
+        return request;
+    }
+
+    [Fact]
+    public void A_class_paid_after_the_ios_deferred_interest_accretes_until_it_is_retired()
+    {
+        var r = Ok(WithSubordinate(Collateral(1.8, 50.0, 1e9)));
+        var a = r.TrancheCashflows["A"];
+        var io = r.TrancheCashflows["IO"];
+        var z = r.TrancheCashflows["Z"];
+
+        // Month 1 accrues 6.00: A 2.50, Z 2.40, the IO the other 1.10. Its 1.80 is A's and the IO's, half of each.
+        a[0].Interest.Should().BeApproximately(1.25, 1e-9);
+        a[0].Balance.Should().BeApproximately(501.25, 1e-9);
+        io[0].Interest.Should().BeApproximately(0.55, 1e-9);
+        io[0].AccumInterestShortfall.Should().BeApproximately(100.55, 1e-9);
+        io[0].Balance.Should().BeApproximately(601.8, 1e-9, "its notional is A and its own Deferred Interest Amount");
+        z[0].Interest.Should().BeApproximately(0, 1e-9);
+        z[0].Balance.Should().BeApproximately(402.4, 1e-9, "its 2.40 accretes");
+        // Month 2: A 2.50625, Z 2.4144 (accretes), the IO the rest of 1,004.20's 6.0252; what is left pays A its
+        // share over A and the IO's Deferred Interest Amount, then that amount.
+        var ioIaa = 6.0252 - 2.50625 - 2.4144;
+        var left = 50 - 2.50625 - ioIaa;
+        var principal = left * 501.25 / 601.8;
+        a[1].Balance.Should().BeApproximately(501.25 - principal, 1e-9);
+        io[1].Interest.Should().BeApproximately(ioIaa + left - principal, 1e-9);
+        z[1].Balance.Should().BeApproximately(404.8144, 1e-9);
+        (a[1].Balance + io[1].AccumInterestShortfall + z[1].Balance).Should().BeApproximately(1004.2 + 6.0252 - 50, 1e-9);
+        // The collateral pays off: A and the IO retire, then Z is paid its interest and its balance.
+        a[2].Balance.Should().BeApproximately(0, 1e-9);
+        io[2].AccumInterestShortfall.Should().BeApproximately(0, 1e-9);
+        z[2].Interest.Should().BeApproximately(404.8144 * 0.006, 1e-9);
+        z[2].Balance.Should().BeApproximately(0, 1e-9);
+    }
+
+    [Fact]
+    public void A_later_class_is_paid_alone_once_the_others_are_retired()
+    {
+        // 700.00 retires A (500), the IO's Deferred Interest Amount (100) and the 6.00 accrued; Z's principal takes
+        // the other 94.00. Then Z is the collateral.
+        var r = Ok(WithSubordinate(Collateral(700.0, 50.0, 1e9)));
+        var z = r.TrancheCashflows["Z"];
+
+        r.TrancheCashflows["A"][0].Balance.Should().BeApproximately(0, 1e-9);
+        r.TrancheCashflows["IO"][0].Balance.Should().BeApproximately(0, 1e-9);
+        z[0].Interest.Should().BeApproximately(2.4, 1e-9);
+        z[0].Balance.Should().BeApproximately(306.0, 1e-9);
+        z[1].Interest.Should().BeApproximately(306 * 0.006, 1e-9);
+        z[1].Balance.Should().BeApproximately(306 * 1.006 - 50, 1e-9);
+        r.TrancheCashflows["IO"].Skip(1).Should().OnlyContain(c => c.Interest == 0 && c.Balance == 0);
+        z[2].Balance.Should().BeApproximately(0, 1e-9);
+    }
+
+    [Fact]
+    public void Its_interest_can_be_paid_with_theirs_and_only_its_principal_after()
+    {
+        // "1. Concurrently, to FA, FZ and AI, pro rata based on their respective Interest Accrual Amounts …".
+        var r = Ok(WithSubordinate(Collateral(3.0, 50.0), "WITH_SENIOR"));
+
+        // Half of the 6.00 accrued is paid: half of each class's.
+        r.TrancheCashflows["A"][0].Interest.Should().BeApproximately(1.25, 1e-9);
+        r.TrancheCashflows["IO"][0].Interest.Should().BeApproximately(0.55, 1e-9);
+        r.TrancheCashflows["Z"][0].Interest.Should().BeApproximately(1.2, 1e-9);
+        r.TrancheCashflows["Z"][0].Balance.Should().BeApproximately(401.2, 1e-9);
+        r.TrancheCashflows["Z"][1].Interest.Should().BeApproximately(401.2 * 0.006, 1e-9);
+        r.TrancheCashflows["Z"][1].Balance.Should().BeApproximately(401.2, 1e-9, "no principal while A is outstanding");
+    }
+
+    [Theory]
+    [InlineData("no io", "but no IO")]
+    [InlineData("twice", "names A more than once")]
+    [InlineData("unknown", "names Y, which the deal has no class for")]
+    [InlineData("interest", "AFTER or WITH_SENIOR")]
+    [InlineData("alone", "states subordinateInterest but no subordinateClasses")]
+    public void A_later_class_the_engine_cannot_pay_as_stated_is_refused(string shape, string why)
+    {
+        var request = WithSubordinate(Collateral(2.0));
+        var step = request.Deal.UnifiedWaterfall!.Steps[0];
+        if (shape == "no io")
+            (step.IoClass, step.IoDeferredInterestAtClosing) = (null, null);
+        if (shape == "twice")
+            step.SubordinateClasses = new() { "A" };
+        if (shape == "unknown")
+            step.SubordinateClasses = new() { "Y" };
+        if (shape == "interest")
+            step.SubordinateInterest = "FIRST";
+        if (shape == "alone")
+            (step.SubordinateClasses, step.SubordinateInterest) = (null, "WITH_SENIOR");
+        Refusal(request).Should().Contain(why);
+    }
+
+    /// <summary>
     ///     A group with no IO and two classes at the collateral's 7.2% (a HECM REMIC's HWAC "Other Principal
     ///     Bearing Classes"), A $600 and B $400, paid in the order <paramref name="order" /> states.
     /// </summary>

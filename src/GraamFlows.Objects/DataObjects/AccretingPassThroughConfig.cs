@@ -32,8 +32,25 @@ public record AccretingPassThroughConfig
     /// </summary>
     public IReadOnlyList<AccretingPay>? PayOrder { get; init; }
 
-    /// <summary>The interest-only class whose notional is the collateral balance; null when none.</summary>
+    /// <summary>
+    ///     The interest-only class, its notional the collateral balance (less the <see cref="SubordinateClasses" />);
+    ///     null when none.
+    /// </summary>
     public string? IoClass { get; init; }
+
+    /// <summary>
+    ///     Principal-bearing classes paid only after the principal classes and the IO's Deferred Interest Amount, in
+    ///     this order, each its Interest Accrual Amount (the unpaid part accretes) and then its principal until
+    ///     retired. The IO's notional is then the principal classes' balance plus its Deferred Interest Amount, not
+    ///     the whole collateral balance, and its interest is what neither they nor these classes accrue.
+    /// </summary>
+    public IReadOnlyList<string> SubordinateClasses { get; init; } = Array.Empty<string>();
+
+    /// <summary>
+    ///     The subordinate classes' Interest Accrual Amounts are paid with the principal classes' and the IO's, pro
+    ///     rata on them all, and only their principal is paid last.
+    /// </summary>
+    public bool SubordinateInterestWithSenior { get; init; }
 
     /// <summary>The IO's Deferred Interest Amount at closing (0 for a new group; a re-REMIC states it).</summary>
     public double IoDeferredInterestAtClosing { get; init; }
