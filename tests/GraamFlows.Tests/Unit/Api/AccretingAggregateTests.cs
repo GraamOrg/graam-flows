@@ -192,16 +192,81 @@ public class AccretingAggregateTests
     }
 
     [Fact]
-    public void A_share_of_an_accreting_class_is_refused_by_name()
+    public void A_share_of_a_principal_bearing_class_is_that_share_of_its_balance_principal_accretion_and_interest()
     {
-        Refusal(Request(("AH", "None", new (string, double?)[] { ("A1", 450), Whole("A2") })))
-            .Should().Contain("Class AH takes 50% of A1");
+        var r = Ok(Request(("AH", "None", new (string, double?)[] { ("A1", 450), Whole("A2") })));
+        var (ah, a1, a2) = (r.TrancheCashflows["AH"], r.TrancheCashflows["A1"], r.TrancheCashflows["A2"]);
+        foreach (var date in a1.Select(c => c.CashflowDate))
+        {
+            var (x, y, z) = (On(ah, date), On(a1, date), On(a2, date));
+            x.Balance.Should().BeApproximately(0.5 * y.Balance + z.Balance, 1e-9, $"{date:d}");
+            x.UnscheduledPrincipal.Should().BeApproximately(0.5 * y.UnscheduledPrincipal + z.UnscheduledPrincipal, 1e-9);
+            x.CapitalizedInterest.Should().BeApproximately(0.5 * y.CapitalizedInterest + z.CapitalizedInterest, 1e-9);
+            x.Interest.Should().BeApproximately(0.5 * y.Interest + z.Interest, 1e-9);
+        }
     }
 
     [Fact]
-    public void A_sum_of_principal_bearing_and_interest_only_classes_is_refused_by_name()
+    public void Two_shares_of_an_interest_only_class_that_make_the_whole_are_paid_all_of_it_and_it_is_held()
     {
-        Refusal(Request(("AI", "None", new[] { Whole("A1"), Whole("I1") })))
-            .Should().Contain("Class AI sums principal-bearing and interest-only accreting classes");
+        var plain = Ok(Request()).TrancheCashflows;
+        var i1Face = Request().Deal.Tranches.Single(t => t.TrancheName == "I1").OriginalBalance;
+        var r = Ok(Request(("IP", "None", new (string, double?)[] { ("I1", 0.3 * i1Face) }),
+            ("IQ", "None", new (string, double?)[] { ("I1", 0.7 * i1Face) })));
+        var (ip, iq, i1) = (r.TrancheCashflows["IP"], r.TrancheCashflows["IQ"], r.TrancheCashflows["I1"]);
+
+        i1.Max(c => c.AccumInterestShortfall).Should().BeGreaterThan(100, "the DIA grows in the short months");
+        foreach (var date in i1.Select(c => c.CashflowDate))
+        {
+            var (x, y, z) = (On(ip, date), On(iq, date), On(i1, date));
+            x.AccumInterestShortfall.Should().BeApproximately(0.3 * z.AccumInterestShortfall, 1e-9, $"{date:d}");
+            (x.Balance + y.Balance).Should().BeApproximately(z.Balance, 1e-9);
+            (x.Interest + y.Interest).Should().BeApproximately(z.Interest, 1e-9);
+            (x.InterestShortfallPayback + y.InterestShortfallPayback).Should().BeApproximately(z.InterestShortfallPayback, 1e-9);
+        }
+
+        i1.Select(c => (c.Balance, c.Interest)).Should().Equal(plain["I1"].Select(c => (c.Balance, c.Interest)));
+    }
+
+    [Fact]
+    public void More_than_the_whole_of_an_accreting_class_is_refused_by_name()
+    {
+        Refusal(Request(("AH", "None", new (string, double?)[] { ("A1", 1350), Whole("A2") })))
+            .Should().Contain("Class AH takes 150% of A1");
+    }
+
+    [Fact]
+    public void A_sum_of_a_principal_bearing_class_and_its_groups_interest_only_class_is_their_balance_and_deferred_interest()
+    {
+        // The whole of Group 1: its balance is the collateral's, A1's 900 and I1's 100 of Deferred Interest.
+        var request = Request(("MA", "None", new[] { Whole("A1"), Whole("I1") }));
+        request.Deal.Tranches.Single(t => t.TrancheName == "MA").OriginalBalance = 1000;
+        var r = Ok(request);
+        var plain = Ok(Request()).TrancheCashflows;
+        var (ma, a1, i1) = (r.TrancheCashflows["MA"], r.TrancheCashflows["A1"], r.TrancheCashflows["I1"]);
+
+        var pool = Collateral(Groups[0]);
+        pool.Sum(p => p.UnscheduledPrincipal).Should().BeGreaterThan(0);
+        foreach (var p in pool)
+        {
+            var (x, y, z) = (On(ma, p.CashflowDate), On(a1, p.CashflowDate), On(i1, p.CashflowDate));
+            x.Balance.Should().BeApproximately(y.Balance + z.AccumInterestShortfall, 1e-9, $"{p.CashflowDate:d}");
+            x.Balance.Should().BeApproximately(p.Balance, 1e-9, "the two are all of the group's collateral");
+            (x.Interest + x.UnscheduledPrincipal).Should().BeApproximately(p.UnscheduledPrincipal, 1e-9, "and all its cash");
+            (x.Interest + x.CapitalizedInterest).Should().BeApproximately(p.AccruedInterest!.Value, 1e-9,
+                "its Interest Accrual Amount is the collateral's");
+        }
+
+        foreach (var name in new[] { "A1", "I1" })
+            r.TrancheCashflows[name].Select(c => (c.Balance, c.Interest))
+                .Should().Equal(plain[name].Select(c => (c.Balance, c.Interest)), $"{name} is held, not exchanged");
+    }
+
+    [Fact]
+    public void Such_a_sum_whose_original_balance_is_not_theirs_is_refused()
+    {
+        // 1,900.00: the notional counted as principal.
+        Refusal(Request(("MA", "None", new[] { Whole("A1"), Whole("I1") })))
+            .Should().Contain("Class MA opens").And.Contain("not the 1,000.00 its components hold");
     }
 }

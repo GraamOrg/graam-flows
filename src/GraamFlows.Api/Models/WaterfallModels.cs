@@ -1496,7 +1496,25 @@ public class WaterfallStepDto
     /// </summary>
     public List<AccretingPayDto>? PayOrder { get; set; }
 
-    /// <summary>ACCRETING_PASS_THROUGH: the interest-only class whose notional is the group's collateral balance.</summary>
+    /// <summary>
+    ///     ACCRETING_PASS_THROUGH: principal-bearing classes paid only after the principalClasses and the IO's
+    ///     Deferred Interest Amount, in this order, each its interest and then its principal (a Ginnie Mae HECM
+    ///     REMIC's "3. To JS, until the Class JS Deferred Interest Amount is reduced to zero 4. To JZ, up to the
+    ///     Class JZ Interest Accrual Amount … 5. To JZ, in reduction of its Class Principal Balance, until
+    ///     retired"). The IO's notional is then the principalClasses' balance plus its Deferred Interest Amount.
+    /// </summary>
+    public List<string>? SubordinateClasses { get; set; }
+
+    /// <summary>
+    ///     ACCRETING_PASS_THROUGH with subordinateClasses: AFTER (the default), each is paid its interest just before
+    ///     its principal; WITH_SENIOR, their interest is paid first, pro rata with the principalClasses' and the IO's.
+    /// </summary>
+    public string? SubordinateInterest { get; set; }
+
+    /// <summary>
+    ///     ACCRETING_PASS_THROUGH: the interest-only class, its notional the group's collateral balance (less the
+    ///     subordinateClasses).
+    /// </summary>
     public string? IoClass { get; set; }
 
     /// <summary>ACCRETING_PASS_THROUGH: the IO's Deferred Interest Amount at closing; stated whenever an IO is.</summary>

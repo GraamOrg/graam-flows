@@ -563,7 +563,7 @@ public static class UnifiedWaterfallBuilder
         foreach (var share in step.Shares ?? new List<PrepaymentPenaltyShareDto>())
             if (!string.IsNullOrWhiteSpace(share.Tranche))
                 yield return share.Tranche!;
-        foreach (var name in step.PrincipalClasses ?? new List<string>())
+        foreach (var name in (step.PrincipalClasses ?? new List<string>()).Concat(step.SubordinateClasses ?? new List<string>()))
             if (!string.IsNullOrWhiteSpace(name))
                 yield return name;
         if (!string.IsNullOrWhiteSpace(step.IoClass))
@@ -742,7 +742,9 @@ public static class UnifiedWaterfallBuilder
         if (classes.Count == 0)
             throw new InvalidOperationException(
                 $"Deal {dealName}: {AccretingPassThrough} names no principal-bearing class (principalClasses).");
-        var named = classes.Concat(string.IsNullOrWhiteSpace(step.IoClass) ? Array.Empty<string>() : new[] { step.IoClass! });
+        var subordinate = (step.SubordinateClasses ?? new List<string>()).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+        var named = classes.Concat(subordinate)
+            .Concat(string.IsNullOrWhiteSpace(step.IoClass) ? Array.Empty<string>() : new[] { step.IoClass! });
         var twice = named.GroupBy(n => n, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
         if (twice.Count > 0)
             throw new InvalidOperationException(
@@ -757,6 +759,18 @@ public static class UnifiedWaterfallBuilder
                 "or PAY_ORDER (with a payOrder: a group with no IO whose document pays its classes in an order).");
         if (step.PayOrder != null)
             ValidatePayOrder(step, classes, dealName);
+        if (subordinate.Count > 0 && string.IsNullOrWhiteSpace(step.IoClass))
+            throw new InvalidOperationException(
+                $"Deal {dealName}: {AccretingPassThrough} states subordinateClasses {string.Join(", ", subordinate)} but no " +
+                "IO: classes paid in an order with no IO are a payOrder.");
+        var subordinateInterest = step.SubordinateInterest?.Trim().ToUpperInvariant();
+        if (subordinateInterest is not (null or "AFTER" or "WITH_SENIOR"))
+            throw new InvalidOperationException(
+                $"Deal {dealName}: {AccretingPassThrough} states subordinateInterest '{step.SubordinateInterest}': it is " +
+                "AFTER or WITH_SENIOR.");
+        if (subordinateInterest != null && subordinate.Count == 0)
+            throw new InvalidOperationException(
+                $"Deal {dealName}: {AccretingPassThrough} states subordinateInterest but no subordinateClasses.");
         if (!string.IsNullOrWhiteSpace(step.IoClass) && step.IoDeferredInterestAtClosing == null)
             throw new InvalidOperationException(
                 $"Deal {dealName}: {AccretingPassThrough} names the IO {step.IoClass} but states no " +
@@ -846,6 +860,10 @@ public static class UnifiedWaterfallBuilder
                 PrincipalClasses = step.PrincipalClasses!.Where(n => !string.IsNullOrWhiteSpace(n)).ToList(),
                 IoClass = string.IsNullOrWhiteSpace(step.IoClass) ? null : step.IoClass,
                 IoDeferredInterestAtClosing = step.IoDeferredInterestAtClosing ?? 0,
+                SubordinateClasses = (step.SubordinateClasses ?? new List<string>())
+                    .Where(n => !string.IsNullOrWhiteSpace(n)).ToList(),
+                SubordinateInterestWithSenior = string.Equals(step.SubordinateInterest?.Trim(), "WITH_SENIOR",
+                    StringComparison.OrdinalIgnoreCase),
                 PayOrder = step.PayOrder?.Select(e => new AccretingPay(
                     e.Pays.Trim().Equals("INTEREST", StringComparison.OrdinalIgnoreCase),
                     e.Classes.Where(n => !string.IsNullOrWhiteSpace(n)).ToList())).ToList(),
