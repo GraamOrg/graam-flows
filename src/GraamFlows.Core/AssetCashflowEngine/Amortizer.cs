@@ -307,7 +307,7 @@ public static class Amortizer
 
             for (var absT = startTime; absT <= endTime; absT++)
             {
-                if (balance < 1 || !hasCashflow)
+                if (balance <= 0 || !hasCashflow)
                     break;
 
                 var period = absT - startTime;
@@ -708,6 +708,16 @@ public static class Amortizer
                 {
                     cleanup = balance;
                     balance = 0;
+                }
+
+                // A loan ends once less than $1 of it is left, and pays that with the month's principal.
+                // It used to end without paying it: the class it backed kept the balance, and earned
+                // interest on it, to the end of the run.
+                if (balance < 1 && balance > 0)
+                {
+                    cleanup = balance;
+                    balance = 0;
+                    hasCashflow = false;
                 }
 
                 var scheduledPrincipalOut = schedPrinMdr + cleanup;
