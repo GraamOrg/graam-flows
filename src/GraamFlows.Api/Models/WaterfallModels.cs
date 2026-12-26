@@ -721,13 +721,14 @@ public class TrancheDto
     /// </summary>
     public DateTime? NotionalEndDate { get; set; }
 
-    ///     A notional on a dollar band of the one group's or subgroup's collateral its
-    ///     <see cref="NotionalReference" /> names ("GROUP_2", "SUBGROUP_5A"), in dollars of that collateral's
-    ///     balance: "the first $X" of a balance B is {from: B - X, to: B}, "the last $X" {from: 0, to: X}, "the
+    ///     A notional on a dollar band of what its <see cref="NotionalReference" /> names: one group's or
+    ///     subgroup's collateral ("GROUP_2", "SUBGROUP_5A"), or one or more classes with principal, their
+    ///     balances together ("GA,GB,GZ": "the last $283,338,000 of GA, GB and GZ (in the aggregate)"). The
+    ///     bounds are dollars of that balance: "the first $X" of a balance B is {from: B - X, to: B}, "the last $X" {from: 0, to: X}, "the
     ///     second $X" after a first $Y {from: B - Y - X, to: B - Y}. After each period the notional is its weight
     ///     (<see cref="NotionalWeights" />, "9.9777776% of the first $49,554,562.13 of the Group 2 Trust Assets";
-    ///     1 when none is stated) times clamp(balance - from, 0, to - from), so it is paid down as the
-    ///     collateral's balance falls through the band. Its original balance must be weight × (to - from).
+    ///     1 when none is stated; classes share one) times clamp(balance - from, 0, to - from), so it is paid down as the
+    ///     balance falls through the band. Its original balance must be weight × (to - from).
     /// </summary>
     public NotionalSliceDto? NotionalSlice { get; set; }
 
@@ -921,7 +922,7 @@ public class DealStructureDto
     /// <summary>When a notional ends (<see cref="TrancheDto.NotionalEndDate" />).</summary>
     public DateTime? NotionalEndDate { get; set; }
 
-    /// <summary>The band of collateral a notional follows (<see cref="TrancheDto.NotionalSlice" />).</summary>
+    /// <summary>The band a notional follows (<see cref="TrancheDto.NotionalSlice" />).</summary>
     public NotionalSliceDto? NotionalSlice { get; set; }
 
     /// <summary>
@@ -932,7 +933,7 @@ public class DealStructureDto
     public string? NotionalReference { get; set; }
 }
 
-/// <summary>A dollar band of a collateral balance (<see cref="TrancheDto.NotionalSlice" />).</summary>
+/// <summary>A dollar band of a balance (<see cref="TrancheDto.NotionalSlice" />).</summary>
 public class NotionalSliceDto
 {
     public double From { get; set; }

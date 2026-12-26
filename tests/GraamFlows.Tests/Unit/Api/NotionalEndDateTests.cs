@@ -154,4 +154,14 @@ public class NotionalEndDateTests
         cf["X"][0].Balance.Should().BeApproximately(0, 0.01);
         cf["X"].Skip(1).Sum(r => r.Interest).Should().BeApproximately(0, 0.01);
     }
+
+    [Fact]
+    public void An_end_date_on_a_class_with_principal_is_refused()
+    {
+        var request = Request(EndDate);
+        request.Deal.Tranches.Single(t => t.TrancheName == "A").NotionalEndDate = EndDate;
+        var bad = new WaterfallController(NullLogger<WaterfallController>.Instance).Execute(request).Result
+            .Should().BeOfType<BadRequestObjectResult>().Subject;
+        System.Text.Json.JsonSerializer.Serialize(bad.Value).Should().Contain("only a class paid on a notional has one that ends");
+    }
 }

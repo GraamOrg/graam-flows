@@ -29,7 +29,7 @@ public interface IDealStructure
     /// </summary>
     DateTime? NotionalEndDate { get; }
 
-    ///     A notional on a dollar band of one group's or subgroup's collateral (<see cref="DataObjects.NotionalSlice" />),
+    ///     A notional on a dollar band of one group's or subgroup's collateral, or of classes (<see cref="DataObjects.NotionalSlice" />),
     ///     or null.
     /// </summary>
     NotionalSlice? NotionalSlice { get; }

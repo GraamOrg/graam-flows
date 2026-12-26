@@ -8,7 +8,7 @@ using Xunit;
 namespace GraamFlows.Tests.Unit.Api;
 
 /// <summary>
-///     A notional on a dollar band of one group's or subgroup's collateral (<c>notionalSlice</c>): a Ginnie Mae
+///     A notional on a dollar band of one group's or subgroup's collateral, or of classes (<c>notionalSlice</c>): a Ginnie Mae
 ///     REMIC's "the first $43,135,741 of the Subgroup 5A Trust Assets", "the last $18,486,746", "the second
 ///     $2,739,000", or "9.9777776% of the first $49,554,562.13 of the Group 2 Trust Assets". After every period
 ///     the notional is its weight times the part of that collateral's balance inside the band,
@@ -250,15 +250,71 @@ public class NotionalSliceTests
     }
 
     [Fact]
-    public void A_slice_on_classes_or_several_references_is_refused()
+    public void Slices_of_one_class_and_of_classes_together_are_bands_of_their_balances()
     {
-        Refusal(Request(FirstX with { Reference = "A" })).Should().Contain("a band is of one group's or one subgroup's");
-        Refusal(Request(FirstX with
-            {
-                Reference = "GROUP_1,GROUP_2",
-                Weights = new Dictionary<string, double> { ["GROUP_1"] = 1, ["GROUP_2"] = 1 }
-            }))
-            .Should().Contain("a band is of one group's or one subgroup's");
+        // "The first $20,000,000 of C (SEQ Class)" and "25% of the last $45,000,000 of C and D (in the aggregate)":
+        // C is paid before D, and both are written down from D up.
+        var one = Slice("CF", "2", "C", 30_000_000, 50_000_000);
+        var two = Slice("CD", "2", "C,D", 0, 45_000_000) with
+        {
+            Balance = 11_250_000, Weights = new Dictionary<string, double> { ["C"] = 0.25, ["D"] = 0.25 }
+        };
+        var cf = Ok(Request(one, two));
+        double At(string n, DateTime d) => cf[n].SingleOrDefault(r => r.CashflowDate == d)?.Balance ?? 0;
+        cf["CF"].Should().NotBeEmpty();
+        foreach (var r in cf["CF"])
+            r.Balance.Should().BeApproximately(Band(At("C", r.CashflowDate), 30_000_000, 50_000_000), 0.005);
+        foreach (var r in cf["CD"])
+            r.Balance.Should().BeApproximately(0.25 * Band(At("C", r.CashflowDate) + At("D", r.CashflowDate), 0, 45_000_000), 0.005);
+        cf["CF"].Should().Contain(r => r.Balance > 1 && r.Balance < 19_999_999, "the class passes through its slice");
+        cf["CF"].Last().Balance.Should().BeApproximately(0, 0.005);
+    }
+
+    [Fact]
+    public void A_slice_of_an_accrual_class_and_the_class_its_accrual_pays_falls_as_their_total_does()
+    {
+        // GNMA 2017-136's IA and IB: "the first / the last $X of GA, GB and GZ (in the aggregate) (PAC/AD Classes)". The
+        // Z's accretion adds to its balance and pays the other, so their total falls by the collateral's principal alone.
+        var first = Slice("GF", "2", "C,D", 50_000_000, G2);
+        var last = Slice("GL", "2", "C,D", 0, 50_000_000);
+        var request = Request(first, last);
+        request.Deal.UnifiedWaterfall!.ExecutionOrder!.Insert(4, "ACCRUAL");
+        request.Deal.UnifiedWaterfall.Groups![0].Steps.Insert(4,
+            new WaterfallStepDto { Type = "ACCRUAL", Tranche = "D", Structure = Seq("C", "D") });
+        var cf = Ok(request);
+        cf["D"][0].ScheduledPrincipal.Should().BeApproximately(-100_000, 0.01, "D accretes a month of 4% on $30,000,000");
+        double At(string n, DateTime d) => cf[n].SingleOrDefault(r => r.CashflowDate == d)?.Balance ?? 0;
+        foreach (var r in cf["GF"])
+            r.Balance.Should().BeApproximately(Band(At("C", r.CashflowDate) + At("D", r.CashflowDate), 50_000_000, G2), 0.005);
+        foreach (var r in cf["GL"])
+            r.Balance.Should().BeApproximately(Band(At("C", r.CashflowDate) + At("D", r.CashflowDate), 0, 50_000_000), 0.005);
+    }
+
+    [Fact]
+    public void An_mx_interest_only_class_stating_a_slice_of_a_class_is_its_band()
+    {
+        var notional = Slice("CF", "2", "C", 30_000_000, 50_000_000);
+        var mx = Slice("IM", "0", "C", 30_000_000, 50_000_000, exchange: true, component: "CF");
+        var cf = Ok(Request(notional, mx));
+        cf["IM"].Should().NotBeEmpty();
+        foreach (var r in cf["IM"])
+            r.Balance.Should().BeApproximately(cf["CF"].Single(c => c.CashflowDate == r.CashflowDate).Balance, 0.005);
+    }
+
+    [Fact]
+    public void A_slice_on_what_is_not_one_balance_is_refused()
+    {
+        const string said = "a band is of one group's or one subgroup's";
+        Dictionary<string, double> Ones(params string[] refs) => refs.ToDictionary(r => r, _ => 1.0);
+        Refusal(Request(FirstX with { Reference = "GROUP_1,GROUP_2", Weights = Ones("GROUP_1", "GROUP_2") }))
+            .Should().Contain(said);
+        Refusal(Request(FirstX with { Reference = "GROUP_1,C", Weights = Ones("GROUP_1", "C") })).Should().Contain(said);
+        Refusal(Request(Slice("CD", "2", "C,D", 0, 20_000_000) with
+        {
+            Weights = new Dictionary<string, double> { ["C"] = 1, ["D"] = 0.5 }
+        })).Should().Contain("at different notionalWeights");
+        // Above C's $50,000,000.
+        Refusal(Request(Slice("CF", "2", "C", 50_000_000, 60_000_000))).Should().Contain("the band is above the balance");
     }
 
     [Fact]
