@@ -162,8 +162,8 @@ public static class UnifiedWaterfallBuilder
     ///     states none. Refused: a band on a class not paid on a notional it states; on anything but one group's
     ///     or one subgroup's collateral, named alone, or one or more classes with principal, each once (a band of
     ///     their balances together); classes at different shares; one that is not a band of a
-    ///     balance (a bound below 0, or a top not above its bottom); and an original balance other than its weight
-    ///     times the band's width, to the cent.
+    ///     balance (a bound below 0, or a top not above its bottom); and an original balance a dollar or more from
+    ///     its weight times the band's width (a document prints it to the whole dollar).
     /// </summary>
     private static NotionalSliceDto? NotionalSliceOf(TrancheDto t, string payFrom, string? followed,
         IReadOnlyCollection<string> poolReferences, IReadOnlyDictionary<string, TrancheDto> byName)
@@ -191,7 +191,9 @@ public static class UnifiedWaterfallBuilder
                 $"'{t.TrancheName}' states a notionalSlice from {slice.From} to {slice.To}: a band of a balance runs " +
                 "from 0 or more up to a larger amount.");
         var weight = t.NotionalWeights?.GetValueOrDefault(refs[0]) ?? 1.0;
-        if (Math.Abs(t.OriginalBalance - weight * (slice.To - slice.From)) > 0.01)
+        // A document prints the class's notional to the whole dollar, most often rounded down: 90% of the
+        // first $6,821,674 of KF is $6,139,506.60, printed $6,139,506 (GNMA 2018-071's SL).
+        if (Math.Abs(t.OriginalBalance - weight * (slice.To - slice.From)) >= 1)
             throw new InvalidOperationException(
                 $"'{t.TrancheName}' has an original balance of {t.OriginalBalance:N2}, not its notionalSlice's " +
                 $"{weight * (slice.To - slice.From):N2} ({weight:G} of the band from {slice.From:N2} to " +

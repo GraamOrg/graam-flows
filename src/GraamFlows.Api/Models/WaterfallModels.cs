@@ -721,6 +721,7 @@ public class TrancheDto
     /// </summary>
     public DateTime? NotionalEndDate { get; set; }
 
+    /// <summary>
     ///     A notional on a dollar band of what its <see cref="NotionalReference" /> names: one group's or
     ///     subgroup's collateral ("GROUP_2", "SUBGROUP_5A"), or one or more classes with principal, their
     ///     balances together ("GA,GB,GZ": "the last $283,338,000 of GA, GB and GZ (in the aggregate)"). The
@@ -728,7 +729,8 @@ public class TrancheDto
     ///     second $X" after a first $Y {from: B - Y - X, to: B - Y}. After each period the notional is its weight
     ///     (<see cref="NotionalWeights" />, "9.9777776% of the first $49,554,562.13 of the Group 2 Trust Assets";
     ///     1 when none is stated; classes share one) times clamp(balance - from, 0, to - from), so it is paid down as the
-    ///     balance falls through the band. Its original balance must be weight × (to - from).
+    ///     balance falls through the band. Its original balance must be weight × (to - from),
+    ///     to the whole dollar a document prints, and is what it starts at.
     /// </summary>
     public NotionalSliceDto? NotionalSlice { get; set; }
 

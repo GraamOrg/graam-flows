@@ -238,7 +238,8 @@ public abstract class BaseStructure : IWaterfall
     ///     (<see cref="NotionalSlice" />: "the first $43,135,741 of the Subgroup 5A Trust Assets", "the last
     ///     $283,338,000 of GA, GB and GZ (in the aggregate)"), is paid down this period, or null when that
     ///     collateral has no row this period (paid off, so the band pays nothing). After the period the notional is
-    ///     <paramref name="weight" /> × clamp(balance − From, 0, To − From): its principal is the band's fall as
+    ///     its original balance × clamp(balance − From, 0, To − From) / (To − From) (the original is the stated
+    ///     share of the band, printed to the whole dollar: the builder checks it): its principal is the band's fall as
     ///     the collateral's principal is paid, split between scheduled and unscheduled as that principal is, and its
     ///     writedown the band's fall as the collateral's loss is taken after it. An accrual class's accretion is
     ///     negative scheduled principal, so in the aggregate it offsets the principal it is paid out as; where
@@ -247,12 +248,10 @@ public abstract class BaseStructure : IWaterfall
     /// </summary>
     private static (double Unscheduled, double Scheduled, double Loss)? SliceNotional(DynamicGroup ownGroup,
         IReadOnlyList<DynamicGroup> groups, IEnumerable<PeriodCashflows> periodCfs, DynamicClass notionalClass,
-        string stated, NotionalSlice slice, IReadOnlyDictionary<string, double>? weights, DateTime cashflowDate)
+        string stated, NotionalSlice slice, DateTime cashflowDate)
     {
         var references = stated.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         var reference = references[0];
-        // One share of the whole band: the builder refuses classes at different shares.
-        var weight = weights?[reference] ?? 1.0;
         double begin = 0, scheduled = 0, unscheduled = 0, loss = 0;
         var classes = references.Select(r => groups.Select(g => g.ClassByName(r)).FirstOrDefault(c => c != null)).ToList();
         if (classes.All(c => c != null))
@@ -297,6 +296,7 @@ public abstract class BaseStructure : IWaterfall
                 $"${slice.To:N2} of {stated}, whose balance is ${begin:N2} when the class is first " +
                 "paid: the band is above the balance.");
         var width = slice.To - slice.From;
+        var weight = notionalClass.Tranche.OriginalBalance / width;
         double Band(double balance) => Math.Clamp(balance - slice.From, 0, width);
         var principal = scheduled + unscheduled;
         var paid = weight * (Band(begin) - Band(begin - principal));
@@ -329,8 +329,7 @@ public abstract class BaseStructure : IWaterfall
                 if (notionalClass.DealStructure.NotionalSlice is { } slice)
                 {
                     if (SliceNotional(dynGroup, groupList, periodCfs, notionalClass,
-                            notionalClass.DealStructure.ExchangableTranche!, slice,
-                            notionalClass.DealStructure.NotionalWeights, cashflowDate) is { } band)
+                            notionalClass.DealStructure.ExchangableTranche!, slice, cashflowDate) is { } band)
                     {
                         notionalClass.Pay(cashflowDate, band.Unscheduled, band.Scheduled);
                         notionalClass.Writedown(cashflowDate, band.Loss);
@@ -538,8 +537,7 @@ public abstract class BaseStructure : IWaterfall
             {
                 // A band of one group's or subgroup's collateral or of classes, as a notional class's on it
                 // is (PayNotionalClasses).
-                if (SliceNotional(exchClass.DynamicGroup, groups, cfs, exchClass, stated!, slice,
-                        exchClass.DealStructure!.NotionalWeights, cashflowDate) is { } band)
+                if (SliceNotional(exchClass.DynamicGroup, groups, cfs, exchClass, stated!, slice, cashflowDate) is { } band)
                     (usp, sp, wd) = (band.Unscheduled, band.Scheduled, band.Loss);
             }
             else if (weighted)

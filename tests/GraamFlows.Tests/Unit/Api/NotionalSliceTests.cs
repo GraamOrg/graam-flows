@@ -271,6 +271,25 @@ public class NotionalSliceTests
     }
 
     [Fact]
+    public void A_share_of_a_slice_printed_to_the_whole_dollar_starts_at_the_printed_balance_and_ends_at_zero()
+    {
+        // GNMA 2018-071's SL: "90% of the first $6,821,674 of KF" is $6,139,506.60, printed $6,139,506.
+        var sl = Slice("SL", "2", "C", 43_178_326, 50_000_000) with
+        {
+            Balance = 6_139_506, Weights = new Dictionary<string, double> { ["C"] = 0.9 }
+        };
+        var cf = Ok(Request(sl));
+        double At(DateTime d) => cf["C"].SingleOrDefault(r => r.CashflowDate == d)?.Balance ?? 0;
+        foreach (var r in cf["SL"])
+            r.Balance.Should().BeApproximately(6_139_506 / 6_821_674.0 * Band(At(r.CashflowDate), 43_178_326, 50_000_000), 0.005);
+        cf["SL"].First().BeginBalance.Should().BeApproximately(6_139_506, 0.005);
+        cf["SL"].Last().Balance.Should().BeApproximately(0, 0.005);
+        cf["SL"].Should().OnlyContain(r => r.Balance > -0.005);
+        // A dollar off is not rounding.
+        Refusal(Request(sl with { Balance = 6_139_505 })).Should().Contain("not its notionalSlice's 6,139,506.60");
+    }
+
+    [Fact]
     public void A_slice_of_an_accrual_class_and_the_class_its_accrual_pays_falls_as_their_total_does()
     {
         // GNMA 2017-136's IA and IB: "the first / the last $X of GA, GB and GZ (in the aggregate) (PAC/AD Classes)". The
