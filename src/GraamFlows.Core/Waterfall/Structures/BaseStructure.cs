@@ -64,8 +64,10 @@ public abstract class BaseStructure : IWaterfall
     ///     at: one share for all of them, as the document states one percentage of their Trust
     ///     Assets together. Or, when the class states <c>notionalWeights</c> for its subgroups ("71.43%
     ///     of the Subgroup 9B and 82.14% of the Subgroup 9C Trust Assets"), at each subgroup's own
-    ///     share of its principal, as a notional on classes at weights is. Each subgroup must be one the
-    ///     class's group's collateral states.
+    ///     share of its principal, as a notional on classes at weights is. A subgroup is the class's own
+    ///     group's when that group's collateral states it, else the one other group's that does
+    ///     (<see cref="DynamicDeal.GroupOfSubgroup" />): "$50,000,000 100% of the Subgroup 23A Trust Assets"
+    ///     and "100% of NF" is an MX class of Groups 23 and 3. One no collateral states is refused.
     /// </summary>
     protected static (double Unscheduled, double Scheduled, double Loss)? SubgroupNotional(DynamicGroup dynGroup,
         IEnumerable<PeriodCashflows> periodCfs, DynamicClass notionalClass, IEnumerable<string> references,
@@ -76,20 +78,16 @@ public abstract class BaseStructure : IWaterfall
             .Select(n => n[SubgroupNotionalPrefix.Length..]).ToList();
         if (keys.Count == 0)
             return null;
-        var periodCf = periodCfs.SingleOrDefault(pcf => pcf.GroupNum == dynGroup.GroupNum);
-        if (periodCf == null)
-            return null;
-        var stated = periodCf.StatedSubgroups;
+        var call = $"Notional class '{notionalClass.Tranche.TrancheName}'";
+        var rows = periodCfs.ToList();
         var present = new List<SubgroupPrincipal>();
         var presentKeys = new List<string>();
         foreach (var key in keys)
         {
-            if (stated == null || !stated.Contains(key))
-                throw new DealModelingException(dynGroup.Deal.DealName,
-                    $"Notional class '{notionalClass.Tranche.TrancheName}' follows subgroup {key}, which " +
-                    "the collateral does not state.");
+            var group = dynGroup.DynamicDeal!.GroupOfSubgroup($"{call} follows", dynGroup.GroupNum, key);
             // Stated in the run but not this period: paid off, so it adds nothing.
-            if (periodCf.Subgroups != null && periodCf.Subgroups.TryGetValue(key, out var sub))
+            if (rows.SingleOrDefault(pcf => pcf.GroupNum == group)?.Subgroups is { } subgroups &&
+                subgroups.TryGetValue(key, out var sub))
             {
                 present.Add(sub);
                 presentKeys.Add(key);

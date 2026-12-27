@@ -588,22 +588,14 @@ public static class UnifiedWaterfallBuilder
     {
         var names = components.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .ToList();
-        var onSubgroups = false;
         if (byName.TryGetValue(exchange, out var t) && ExchangeNotional(t, byName, poolReferences) is { } notional)
-        {
-            // Subgroups' collateral is its components' group's: it names no class. A group's collateral
-            // ("GROUP_9", weighted beside classes) is that group's.
-            var refs = notional.Split(',');
-            onSubgroups = refs.Any(IsSubgroupReference);
-            names.AddRange(refs.Where(r => !IsSubgroupReference(r)));
-        }
+            // Subgroups' collateral names no class: the engine finds the group whose collateral states each
+            // (DynamicDeal.GroupOfSubgroup). A group's collateral ("GROUP_9", weighted beside classes) is that
+            // group's.
+            names.AddRange(notional.Split(',').Where(r => !IsSubgroupReference(r)));
         var groups = names.Select(n => poolReferences.Contains(n)
             ? n["GROUP_".Length..]
             : classGroups.GetValueOrDefault(n, MainGroup)).Distinct().ToList();
-        if (onSubgroups && groups.Count != 1)
-            throw new InvalidOperationException(
-                $"'{exchange}' states a notional on subgroups' collateral, and its components are in " +
-                "more than one group: a notional on subgroups follows its own group's collateral.");
         return groups.Count == 1 ? groups.Single() : SharedGroup;
     }
 
