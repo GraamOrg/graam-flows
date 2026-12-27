@@ -349,7 +349,7 @@ Required fields to note:
 
 - **`collateralCashflows[].groupNum`** must match the group emitted by the unified waterfall (`"1"` by default). The default on `PeriodCashflowDto` is `"0"`, which will cause every PayRule to be skipped.
 - **`collateralCashflows[].netInterest`** drives tranche interest distribution; `interest` alone is not used. When chaining from `/api/calccollateral`, both fields are populated automatically.
-- **`deal.closingDate`** seeds `FirstSettleDate` on each tranche and anchors first-period accrual. Without it, accrual days collapse to zero for `interestTreatment: "Collateral"`. A class can state its own dated date (`firstSettleDate`).
+- **`deal.closingDate`** seeds `FirstSettleDate` on each tranche and anchors first-period accrual. Without it, accrual days collapse to zero for `interestTreatment: "Collateral"`. A class can state its own accrual start (`firstSettleDate`): the date its document's first accrual period begins. That period ends `payDelay` days before the first payment date, so a class paid July 25 for the month of June states `2026-06-01` and `payDelay: 24` and accrues 30 days. The engine does not shorten a long first period: a deal that closes months before it first pays accrues from closing, and states `firstPeriodCollateralPolicy: "Fold"` so the same months of collections fund it.
 - **`tranche.payFrequency`** is **payments per year** (12 = monthly, 4 = quarterly, 2 = semi-annual, 1 = annual), not months between payments. It must match the cadence of `collateralCashflows`; `/api/calccollateral` emits monthly cashflows, so tranches should use `12`. The default is `12`.
 
 Optional request flags:

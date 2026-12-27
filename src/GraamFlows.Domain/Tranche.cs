@@ -39,6 +39,7 @@ public class Tranche : ITranche
     [Database("First_Pay_Date")] public DateTime FirstPayDate { get; set; }
 
     [Database("First_Settle_Date")] public DateTime FirstSettleDate { get; set; }
+    public bool StatesAccrualStart { get; set; }
 
     [Database("Pay_Frequency")] public int PayFrequency { get; set; }
 

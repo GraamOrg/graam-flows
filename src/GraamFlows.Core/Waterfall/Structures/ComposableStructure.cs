@@ -100,15 +100,15 @@ public class ComposableStructure : BaseStructure
         var pendingLiquidation = new Dictionary<string, double>();
         var notesSettle = deal.Tranches
             .Where(t => t.CashflowTypeEnum != CashflowType.Expense && t.FirstSettleDate > DateTime.MinValue)
-            .Select(t => t.FirstSettleDate)
+            .Select(t => t.AccrualStartOnPaymentDates())
             .DefaultIfEmpty(DateTime.MinValue)
             .Min();
         var notesSettleByGroup = groupStarts == null
             ? null
             : deal.GroupFirstPayDates.Keys.ToDictionary(g => g, g => deal.DealStructures
                 .Where(ds => ds.PayFromEnum != PayFromEnum.Expense && (ds.GroupNum == g || ds.GroupNum == "0"))
-                .SelectMany(groupStarts.TranchesOf).Select(t => t.FirstSettleDate)
-                .Where(d => d > DateTime.MinValue).DefaultIfEmpty(notesSettle).Min(), StringComparer.Ordinal);
+                .SelectMany(groupStarts.TranchesOf).Where(t => t.FirstSettleDate > DateTime.MinValue)
+                .Select(t => t.AccrualStartOnPaymentDates()).DefaultIfEmpty(notesSettle).Min(), StringComparer.Ordinal);
         var thirty360 = new Thirty360Us();
         var lastCollateralDate = periodCashflows.Count > 0 ? periodCashflows.Max(pc => pc.CashflowDate) : DateTime.MinValue;
 
@@ -609,58 +609,7 @@ public class ComposableStructure : BaseStructure
             changed = true;
         }
 
-        if (changed)
-            CapFirstAccrualToOnePeriod(deal, firstPayActual);
-
         return changed ? result : periodCashflows;
-    }
-
-    /// <summary>
-    ///     Make the first period's ACCRUAL agree with the cash the re-dating gave it.
-    ///
-    ///     Align's whole invariant is "each collateral month funds exactly one
-    ///     distribution": it shifts the i-th pre-first-pay collateral period onto the i-th
-    ///     pay date, so the first distribution carries ONE month of collections. The notes,
-    ///     though, still accrued from <see cref="ITranche.FirstSettleDate" /> — the deal's
-    ///     closing date — so a deal that closes months before it first pays booked the whole
-    ///     window as interest due against a single month of cash.
-    ///
-    ///     The gap is not a rounding difference. It is a permanent shortfall on every class
-    ///     at once, and the senior's share of it outranks every junior coupon for the rest of
-    ///     the deal: measured on AMMC CLO 33 (closes 2025-12-23, first pays 2026-07-20), the
-    ///     senior took 95,082,307 of 95,082,307 distributed interest and B through the
-    ///     subordinated notes received zero, forever (#4848).
-    ///
-    ///     A class paid on another day of the deal's first pay month is capped at one period before
-    ///     its OWN first Payment Date (graam-flows#254, #250): one first paid on the 16th, in a deal
-    ///     first paid on the 20th, accrues from the 16th. A class whose first Payment Date is in
-    ///     another month keeps the deal's: its collateral is dated from the deal's first month
-    ///     (`groupFirstPayDates` states a group that starts later).
-    ///
-    ///     Only a stub LONGER than one period moves — the cap is `max(settle, firstPay - 1
-    ///     period)`. A deal whose cut-off sits the usual month before its first payment, and
-    ///     a deliberately SHORT first period (settlement a few days before the first pay
-    ///     date, which <see cref="DynamicTranche.PreviousPayDate" /> preserves on purpose),
-    ///     are both untouched.
-    ///
-    ///     This runs only under Align and only when the re-dating actually fired. Fold keeps
-    ///     the full window of cash, so its long accrual is matched and correct; Drop is
-    ///     documented as not a fail-safe and is left alone.
-    /// </summary>
-    private static void CapFirstAccrualToOnePeriod(IDeal deal, DateTime firstPayActual)
-    {
-        // Through ITranche, NOT a concrete type: there are two Tranche classes
-        // (GraamFlows.Waterfall and GraamFlows.Domain) and this file resolves the name to
-        // the former, so an OfType<Tranche>() here silently matches none of the latter —
-        // which is what the deal actually holds.
-        foreach (var tranche in deal.Tranches)
-        {
-            var own = tranche.FirstPayDate;
-            var sameMonth = own.Year == firstPayActual.Year && own.Month == firstPayActual.Month;
-            var onePeriodBefore = (sameMonth ? own : firstPayActual).AddMonths(-1);
-            if (tranche.FirstSettleDate < onePeriodBefore)
-                tranche.FirstSettleDate = onePeriodBefore;
-        }
     }
 
     /// <summary>

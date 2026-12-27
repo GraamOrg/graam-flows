@@ -5,6 +5,7 @@ using GraamFlows.RulesEngine;
 using GraamFlows.Util;
 using GraamFlows.Util.Calender;
 using GraamFlows.Util.Calender.DayCounters;
+using GraamFlows.Util.Finance;
 
 namespace GraamFlows.Waterfall.MarketTranche;
 
@@ -310,8 +311,31 @@ public class DynamicTranche : DynamicClass
     public virtual int AccuralDays(DateTime cashflowDate)
     {
         var prevDate = PreviousPayDate(cashflowDate);
-        var accDays = DayCounter.DayCount(prevDate, cashflowDate);
+        var accDays = DayCounter.DayCount(prevDate, AccrualEnd(prevDate, cashflowDate));
         return accDays;
+    }
+
+    /// <summary>
+    ///     The end of the accrual period that starts on <paramref name="start" /> and is paid on
+    ///     <paramref name="cashflowDate" />. Every period but the first is counted Payment Date to
+    ///     Payment Date, both ends the same delay late. The first starts on the document's own date
+    ///     where the class states it, so it ends on the document's too: <c>PayDelay</c> days before the
+    ///     Payment Date (June 1 to July 1, paid July 25 with a delay of 24: 30 days, not 54).
+    /// </summary>
+    private DateTime AccrualEnd(DateTime start, DateTime cashflowDate)
+    {
+        if (!Tranche.StatesAccrualStart || Tranche.PayDelay <= 0 || start != Tranche.FirstSettleDate)
+            return cashflowDate;
+
+        // Back from the Payment Date as scheduled: a holiday moves the payment, not the period.
+        var payDay = Math.Min(Tranche.PayDay, DateTime.DaysInMonth(cashflowDate.Year, cashflowDate.Month));
+        var end = PayDelay.Before(new DateTime(cashflowDate.Year, cashflowDate.Month, payDay), Tranche.PayDelay, DayCounter);
+        if (end <= start)
+            throw new DealModelingException(Tranche.DealName,
+                $"Tranche {Tranche.TrancheName} states its first accrual period from {start:yyyy-MM-dd}, and its payment " +
+                $"on {cashflowDate:yyyy-MM-dd} is for the period that ends {Tranche.PayDelay} days before it, {end:yyyy-MM-dd}. " +
+                "firstSettleDate is the date the document's first accrual period begins.");
+        return end;
     }
 
     public virtual DateTime PreviousPayDate(DateTime cashflowDate)
@@ -341,7 +365,7 @@ public class DynamicTranche : DynamicClass
     public virtual double YearFraction(DateTime cashflowDate)
     {
         var datePrev = PreviousPayDate(cashflowDate);
-        var frac = DayCounter.YearFraction(datePrev, cashflowDate);
+        var frac = DayCounter.YearFraction(datePrev, AccrualEnd(datePrev, cashflowDate));
         return frac;
     }
 

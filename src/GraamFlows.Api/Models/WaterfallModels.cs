@@ -728,12 +728,11 @@ public class TrancheDto
     public DateTime? FirstPayDate { get; set; }
 
     /// <summary>
-    ///     The date this class begins accruing — its DATED DATE, which is not always the deal's
-    ///     closing date. A note whose first Accrual Period starts before closing is bought with
-    ///     accrued interest, and the difference is real money: one NQM deal closes 2025-04-14,
-    ///     first pays 2025-04-25, and states a thirty-day first Accrual Period, so its notes are
-    ///     dated 2025-03-25 and the engine's closing-date default books 11 days of interest where
-    ///     the document books 30.
+    ///     The date this class's first accrual period begins, as its document states it, which is not
+    ///     always the deal's closing date. The period ends <see cref="PayDelay" /> days before the first
+    ///     Payment Date: a class paid on July 25 for the calendar month before states June 1 and a delay
+    ///     of 24, and accrues 30 days. Not the date one month before the first payment (June 25), which
+    ///     would accrue 6.
     ///
     ///     Optional and null by default: when absent, FirstSettleDate is derived exactly as
     ///     before (deal ClosingDate, else FirstPayDate - 1 month, else the factor date), so every

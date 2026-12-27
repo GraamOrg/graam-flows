@@ -209,6 +209,7 @@ public class WaterfallRunner
                 // controller: both readers consume the same DealDto, and a field only one of
                 // them honours is worse than one neither honours, because the request looks
                 // obeyed on whichever path the caller did not take.
+                StatesAccrualStart = trancheDto.FirstSettleDate != null,
                 FirstSettleDate = trancheDto.FirstSettleDate
                     ?? (dto.ClosingDate.HasValue
                     ? dto.ClosingDate.Value
