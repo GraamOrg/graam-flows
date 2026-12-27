@@ -537,6 +537,40 @@ public class UnifiedWaterfallBuilderTests
         };
     }
 
+    private static ModificationLossRungDto SharedByAccrual() => new()
+    {
+        Effect = "INTEREST", Tranches = new List<string> { "B1D", "B1H", "B1I" }, ShareBy = "INTEREST_ACCRUAL"
+    };
+
+    [Fact]
+    public void BuildPayRules_ARungSharedByInterestAccrual_NamesNoCapClass()
+    {
+        var rules = UnifiedWaterfallBuilder.BuildPayRules(
+            WithModificationLoss(new List<ModificationLossRungDto> { SharedByAccrual() }));
+
+        rules.Should().Contain(r =>
+            r.Formula == "SET_MODLOSS_STRUCT(ML_INTEREST_BY_ACCRUAL(PRORATA('B1D','B1H','B1I'), 3))");
+    }
+
+    [Theory]
+    [InlineData("cap", "capTranche")]
+    [InlineData("notional", "NOTIONAL")]
+    [InlineData("twice", "names a class twice")]
+    [InlineData("basis", "is shared by 'BALANCE'")]
+    public void BuildPayRules_ARungSharedByInterestAccrual_IsRefusedWhenMisstated(string slip, string says)
+    {
+        var rung = SharedByAccrual();
+        if (slip == "cap") rung.CapTranche = "B1D";
+        if (slip == "notional") rung.Effect = "NOTIONAL";
+        if (slip == "twice") rung.Tranches!.Add("B1D");
+        if (slip == "basis") rung.ShareBy = "BALANCE";
+
+        var act = () => UnifiedWaterfallBuilder.BuildPayRules(
+            WithModificationLoss(new List<ModificationLossRungDto> { rung }));
+
+        act.Should().Throw<InvalidOperationException>().WithMessage($"*{says}*");
+    }
+
     private static UnifiedWaterfallDto WithModificationLoss(List<ModificationLossRungDto> rungs)
     {
         var waterfall = CreateMinimalWaterfall();

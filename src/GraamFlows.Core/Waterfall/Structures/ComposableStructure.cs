@@ -3262,19 +3262,23 @@ public class ComposableStructure : BaseStructure
         double amount, IRateProvider rateProvider, IEnumerable<DynamicTranche> allTranches)
     {
         var leaves = rung.Target.Leafs().OfType<DynamicClass>().ToList();
-        var total = leaves.Sum(l => l.CurrentBalance(cfDate));
+        var weights = leaves.Select(l => rung.SharedByAccrual
+            ? Math.Max(l.ModificationInterestAccrual(cfDate, rateProvider, allTranches), 0)
+            : l.CurrentBalance(cfDate)).ToList();
+        var total = weights.Sum();
         if (total <= 0)
             return;
 
         // ACROSS classes, pro rata on Class Notional Amount — the document says so ("pro rata
-        // based on their Class Notional Amounts immediately prior to such Payment Date").
+        // based on their Class Notional Amounts immediately prior to such Payment Date"), unless
+        // the rung is one its document shares by Interest Accrual Amount.
         // WITHIN a class, the split is by Interest Accrual Amount, which is a different basis
         // and also the document's ("allocated to reduce the Interest Payment Amounts ... pro
         // rata, based on their Interest Accrual Amounts"). The two coincide only when the
         // tranches share a coupon, which is exactly what a MACR combination does not do.
-        foreach (var leaf in leaves)
-            leaf.BookModificationInterestLoss(cfDate, amount * leaf.CurrentBalance(cfDate) / total,
-                rateProvider, allTranches);
+        for (var i = 0; i < leaves.Count; i++)
+            leaves[i].BookModificationInterestLoss(cfDate, amount * weights[i] / total, rateProvider,
+                allTranches);
     }
 
     /// <summary>

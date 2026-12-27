@@ -1753,6 +1753,14 @@ public class ModificationLossRungDto
     ///     single-class priority, where the named class IS the capped one.
     /// </summary>
     public string? CapTranche { get; set; }
+
+    /// <summary>
+    ///     For a pro-rata INTEREST priority, what its classes share it by. Absent or "NOTIONAL": their
+    ///     Class Notional Amounts, capped on <see cref="CapTranche" />. "INTEREST_ACCRUAL": their
+    ///     Interest Accrual Amounts, capped at the aggregate of them (STACR 2017-HRP1), so no
+    ///     capTranche.
+    /// </summary>
+    public string? ShareBy { get; set; }
 }
 
 /// <summary>

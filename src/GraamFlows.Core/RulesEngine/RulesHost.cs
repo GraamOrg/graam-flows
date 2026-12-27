@@ -932,10 +932,9 @@ namespace GraamFlows.RulesEngine
                 $"A {effect} priority of the Modification Loss Priority names no class in group "
                 + $"'{DynamicGroup.GroupNum}'. Check the rung's tranche names against the tranche "
                 + "roster — an unresolvable rung would shift every priority below it up the "
-                + "ladder. NOTE: the unified builder names every rule GROUP_1 and the executor "
-                + "runs a GROUP_-prefixed rule for every group, so a MULTI-GROUP deal reaches "
-                + "this for the groups the ladder is not about. A Modification Loss Priority is "
-                + "single-group only today; agency CRT, which is what states one, is single-group.");
+                + "ladder. NOTE: unless the waterfall states its collateral groups, a GROUP_ rule runs "
+                + "for every group, so a deal of several groups reaches this for the groups the ladder "
+                + "is not about: state each group's own MODIFICATION_LOSS step in the waterfall's groups.");
         }
 
         protected ModificationLossRung ML_INTEREST(IPayable target, string capClass)
@@ -964,6 +963,16 @@ namespace GraamFlows.RulesEngine
                     + $"'{capClass}', which is not one of the classes it allocates to.");
 
             return new ModificationLossRung(ModificationLossEffect.Interest, target, capClass);
+        }
+
+        /// <summary>
+        ///     An interest priority shared by, and capped at the aggregate of, its classes' Interest
+        ///     Accrual Amounts (<see cref="ModificationLossRung.SharedByAccrual" />).
+        /// </summary>
+        protected ModificationLossRung ML_INTEREST_BY_ACCRUAL(IPayable target, int expectedClasses)
+        {
+            return new ModificationLossRung(ModificationLossEffect.Interest,
+                RequireRungTarget(target, "INTEREST", expectedClasses), sharedByAccrual: true);
         }
 
         protected void SET_MODLOSS_STRUCT(params ModificationLossRung[] rungs)
