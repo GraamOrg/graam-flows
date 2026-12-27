@@ -864,6 +864,8 @@ public class WaterfallController : ControllerBase
                         "and states principal: a notional pays none.");
             }
 
+            // What the subgroup's net WAC is struck on: an accreting asset's interest is all in accruedInterest.
+            var netInterest = dto.AccruedInterest ?? dto.NetInterest;
             if (!string.IsNullOrEmpty(dto.Subgroup))
                 cf.Subgroups = new Dictionary<string, SubgroupPrincipal>
                 {
@@ -873,7 +875,7 @@ public class WaterfallController : ControllerBase
                         ? new SubgroupPrincipal
                         {
                             BeginBalance = dto.BeginBalance, Unscheduled = Math.Max(0, dto.BeginBalance - dto.Balance),
-                            Notional = true
+                            NetInterest = netInterest, Notional = true
                         }
                         : new SubgroupPrincipal
                         {
@@ -881,7 +883,8 @@ public class WaterfallController : ControllerBase
                             Unscheduled = dto.UnscheduledPrincipal,
                             Recovery = dto.RecoveryPrincipal,
                             BeginBalance = dto.BeginBalance,
-                            Loss = dto.CollateralLoss
+                            Loss = dto.CollateralLoss,
+                            NetInterest = netInterest
                         }
                 };
             periodCashflows.Add(cf);

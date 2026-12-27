@@ -35,6 +35,8 @@ namespace GraamFlows.RulesEngine
         protected RulesResults _rulesResults;
         protected IRateProvider _rateProvider { get; set; }
         protected DateTime _cfDate { get; set; }
+        // The group whose rates the formula reads: the rule's, or the tranche's own.
+        private DynamicGroup _rateGroup;
         protected IEnumerable<DynamicTranche> _allTranches { get; set; }
         protected DynamicTranche _dynamicTranche { get; set; }
 
@@ -158,6 +160,7 @@ namespace GraamFlows.RulesEngine
             oc_pct = dynGroup.Balance() / dynGroup.PoolTheNotesStandAgainst(periodCf);
             group_wac = dynGroup.GroupWac;
             group_net_wac = dynGroup.GroupNetWac;
+            _rateGroup = dynGroup;
                 
             /*// backwards compatibility
             if (dynGroup.GetType().GetMethods().Contains("CollateralWac"))
@@ -187,6 +190,7 @@ namespace GraamFlows.RulesEngine
             collat_net_wac = tranche.DynamicGroup.CollateralNetWac;
             group_wac = tranche.DynamicGroup.GroupWac;
             group_net_wac = tranche.DynamicGroup.GroupNetWac;
+            _rateGroup = tranche.DynamicGroup;
             _dynamicTranche.IsInterest = false;
         }
 
@@ -350,6 +354,22 @@ namespace GraamFlows.RulesEngine
 
             double Missing() => throw new DealModelingException(DynamicGroup.Deal.DealName,
                 $"GROUP_BEGIN_BALANCE('{groupNum}'): the deal has no collateral group {groupNum}");
+        }
+
+        /// <summary>
+        ///     The net WAC of a subgroup's collateral this period, percent per annum, as
+        ///     <c>group_net_wac</c> is a group's: "the lesser of 3.50% and the Subgroup 1A WACR" is
+        ///     <c>MIN(3.5, SUBGROUP_NET_WAC('1A'))</c>. Of several subgroups together, weighted by their
+        ///     balances at the start of the period: <c>SUBGROUP_NET_WAC('5Q,5R')</c> or
+        ///     <c>SUBGROUP_NET_WAC('5Q', '5R')</c>. 0 once all their collateral has paid off; a subgroup the
+        ///     collateral does not state is refused (graam-flows#271).
+        /// </summary>
+        protected double SUBGROUP_NET_WAC(params string[] subgroups)
+        {
+            var names = subgroups.SelectMany(s => s.Split(',')).Select(s => s.Trim()).ToList();
+            var owner = _rateGroup.DynamicDeal ?? throw new DealModelingException(_rateGroup.Deal.DealName,
+                $"SUBGROUP_NET_WAC('{string.Join(",", names)}'): the run states no collateral by subgroup.");
+            return owner.SubgroupNetWac(_rateGroup.GroupNum, names);
         }
 
         /// <summary>

@@ -1,4 +1,5 @@
 ﻿using GraamFlows.Objects.DataObjects;
+using GraamFlows.Util;
 
 namespace GraamFlows.Waterfall;
 
@@ -31,6 +32,60 @@ public class DynamicDeal
     /// </summary>
     public IReadOnlyDictionary<string, double> CollatOpenings { get; internal set; } =
         new Dictionary<string, double>();
+
+    /// <summary>
+    ///     Each group's collateral row for the collateral month being run, set before any group runs it;
+    ///     for a group not yet started, the row it will open with.
+    /// </summary>
+    internal IReadOnlyDictionary<string, PeriodCashflows> CollatRows { get; set; } =
+        new Dictionary<string, PeriodCashflows>();
+
+    /// <summary>The groups whose collateral states each subgroup in any month of the run.</summary>
+    internal ILookup<string, string> GroupsBySubgroup { get; set; } =
+        Array.Empty<(string Subgroup, string Group)>().ToLookup(s => s.Subgroup, s => s.Group);
+
+    /// <summary>
+    ///     The net WAC of <paramref name="subgroups" />' collateral for the month being run, percent per
+    ///     annum: their net interest over their balance at the start of it, together, as a group's own net
+    ///     WAC is struck. A subgroup is <paramref name="groupNum" />'s when that group states it, else the
+    ///     one other group's that does. One whose collateral has paid off adds nothing; with none left the
+    ///     rate is 0. A subgroup no collateral states is refused.
+    /// </summary>
+    internal double SubgroupNetWac(string groupNum, IReadOnlyCollection<string> subgroups)
+    {
+        var call = $"SUBGROUP_NET_WAC('{string.Join(",", subgroups)}')";
+        if (subgroups.Count == 0 || subgroups.Any(string.IsNullOrEmpty))
+            throw new DealModelingException(Deal.DealName, $"{call} names no subgroup, or an empty one.");
+        if (subgroups.Distinct(StringComparer.Ordinal).Count() != subgroups.Count)
+            throw new DealModelingException(Deal.DealName, $"{call} names a subgroup twice.");
+
+        double balance = 0, interest = 0;
+        int notionals = 0, present = 0;
+        foreach (var name in subgroups)
+        {
+            var groups = GroupsBySubgroup[name].ToList();
+            if (groups.Count == 0)
+                throw new DealModelingException(Deal.DealName,
+                    $"{call} names subgroup {name}, which the collateral does not state.");
+            if (groups.Count > 1 && !groups.Contains(groupNum))
+                throw new DealModelingException(Deal.DealName,
+                    $"{call} names subgroup {name}, which groups {string.Join(" and ", groups)} both state.");
+            var group = groups.Contains(groupNum) ? groupNum : groups[0];
+            if (!CollatRows.TryGetValue(group, out var row) || row.Subgroups == null ||
+                !row.Subgroups.TryGetValue(name, out var sub) || sub.BeginBalance <= 0)
+                continue;
+            balance += sub.BeginBalance;
+            interest += sub.NetInterest;
+            notionals += sub.Notional ? 1 : 0;
+            present++;
+        }
+
+        if (notionals > 0 && notionals < present)
+            throw new DealModelingException(Deal.DealName,
+                $"{call} names interest-only classes held and collateral with principal: a notional and a balance have " +
+                "no net WAC together.");
+        return balance > 0 ? interest / balance * 1200 : 0;
+    }
 
     public void AddGroup(DynamicGroup dynGroup)
     {
