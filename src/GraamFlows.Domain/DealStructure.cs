@@ -22,6 +22,9 @@ public class DealStructure : IDealStructure
 
     public IReadOnlyDictionary<string, double>? NotionalWeights { get; set; }
 
+    public DateTime? NotionalEndDate { get; set; }
+    public NotionalSlice? NotionalSlice { get; set; }
+
     public PayFromEnum PayFromEnum
     {
         get

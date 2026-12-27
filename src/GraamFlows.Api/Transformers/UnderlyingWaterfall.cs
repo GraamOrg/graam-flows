@@ -438,7 +438,7 @@ public static class UnderlyingWaterfall
         foreach (var group in plans.GroupBy(p => (p.GroupNum, p.Subgroup)))
         {
             var (groupNum, subgroup) = group.Key;
-            var (minted, io) = Mint(deal.DealName, groupNum, group.ToList());
+            var (minted, io) = Mint(deal.DealName, groupNum, group.ToList(), Accretes(deal, groupNum));
             if (subgroup == null)
                 AddToGroup(collateral, deal.DealName, groupNum, minted, io);
             else
@@ -561,6 +561,9 @@ public static class UnderlyingWaterfall
             sum.Interest = r.Interest + m.Interest;
             sum.NetInterest = r.NetInterest + m.NetInterest;
             sum.PrepaymentPenalty = r.PrepaymentPenalty + m.PrepaymentPenalty;
+            // Both or neither: a group paid as an accreting pass-through is refused a row that states none.
+            if (m.AccruedInterest != null)
+                sum.AccruedInterest = r.AccruedInterest + m.AccruedInterest;
             collateral[i] = sum;
         }
     }
@@ -623,6 +626,16 @@ public static class UnderlyingWaterfall
         return factors;
     }
 
+    /// <summary>True when the group is paid as an accreting pass-through, which reads its collateral's accrued interest.</summary>
+    private static bool Accretes(DealDto deal, string groupNum)
+    {
+        var uw = deal.UnifiedWaterfall;
+        var steps = groupNum == MainGroup
+            ? uw?.Steps
+            : uw?.Groups?.FirstOrDefault(g => g.GroupNum == groupNum)?.Steps;
+        return steps?.Any(s => s.Type.Equals(UnifiedWaterfallBuilder.AccretingPassThrough, StringComparison.OrdinalIgnoreCase)) ?? false;
+    }
+
     /// <summary>
     ///     One group's collateral rows from the classes it holds: each period, the held fraction of each
     ///     class's scheduled and unscheduled principal, interest (as interest and net interest, net of the
@@ -631,8 +644,16 @@ public static class UnderlyingWaterfall
     ///     class is held for its interest on a notional: its rows carry the notional as the balance and
     ///     no principal. A period is a month of the child's collateral; the rate is the period's interest
     ///     over its begin balance.
+    ///     <para>
+    ///         For a group paid as an accreting pass-through (<paramref name="accretes" />) each row also states the
+    ///         interest its classes accrued, whether paid or added to their balances. A held accrual (Z) class accretes
+    ///         by an interest it is credited and an equal negative principal, so the row's interest and principal still
+    ///         sum to the cash it is paid: nothing while it accretes. "The related Underlying Certificates are also
+    ///         Accrual Classes": the group's class accretes with them and is paid when they are.
+    ///     </para>
     /// </summary>
-    private static (List<PeriodCashflowDto> Rows, bool Io) Mint(string dealName, string groupNum, List<Plan> plans)
+    private static (List<PeriodCashflowDto> Rows, bool Io) Mint(string dealName, string groupNum, List<Plan> plans,
+        bool accretes)
     {
         var holdings = new List<(Plan Plan, HoldingDto Holding, bool Io, Dictionary<(int, int), TrancheCashflowDto> ByMonth)>();
         foreach (var p in plans)
@@ -683,6 +704,8 @@ public static class UnderlyingWaterfall
         {
             var month = (date.Year, date.Month);
             var row = new PeriodCashflowDto { CashflowDate = date, GroupNum = groupNum };
+            if (accretes)
+                row.AccruedInterest = 0;
             foreach (var (_, h, io, byMonth) in holdings)
             {
                 if (!byMonth.TryGetValue(month, out var c))
@@ -694,6 +717,8 @@ public static class UnderlyingWaterfall
                 // the group collects it once, as its penalty, never as interest that would set its net WAC.
                 row.Interest += f * (c.Interest - c.PrepaymentPenalty);
                 row.PrepaymentPenalty += f * c.PrepaymentPenalty;
+                if (accretes)
+                    row.AccruedInterest += f * (c.Interest - c.PrepaymentPenalty + c.CapitalizedInterest);
                 if (!io)
                 {
                     row.ScheduledPrincipal += f * c.ScheduledPrincipal;

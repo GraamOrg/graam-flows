@@ -59,6 +59,9 @@ public static class AccretingPassThroughPeriod
 
         var notional = period.BeginBalance;
         var cash = period.ScheduledPrincipal + period.UnscheduledPrincipal + period.RecoveryPrincipal + period.Interest;
+        // A held accrual class's interest and the negative principal it accretes by sum to no cash, to a rounding.
+        if (cash is < 0 and > -0.005)
+            cash = 0;
         if (!originalCollateral.TryGetValue(cfg.GroupNum, out var original))
             originalCollateral[cfg.GroupNum] = original = notional;
         var tolerance = Math.Max(0.01, 1e-6 * original);

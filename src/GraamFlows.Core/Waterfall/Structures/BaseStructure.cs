@@ -233,6 +233,79 @@ public abstract class BaseStructure : IWaterfall
         return plan;
     }
 
+    /// <summary>
+    ///     What a notional on a dollar band of one group's or subgroup's collateral, or of classes taken together
+    ///     (<see cref="NotionalSlice" />: "the first $43,135,741 of the Subgroup 5A Trust Assets", "the last
+    ///     $283,338,000 of GA, GB and GZ (in the aggregate)"), is paid down this period, or null when that
+    ///     collateral has no row this period (paid off, so the band pays nothing). After the period the notional is
+    ///     its original balance × clamp(balance − From, 0, To − From) / (To − From) (the original is the stated
+    ///     share of the band, printed to the whole dollar: the builder checks it): its principal is the band's fall as
+    ///     the collateral's principal is paid, split between scheduled and unscheduled as that principal is, and its
+    ///     writedown the band's fall as the collateral's loss is taken after it. An accrual class's accretion is
+    ///     negative scheduled principal, so in the aggregate it offsets the principal it is paid out as; where
+    ///     either part is negative the band's whole move is booked as scheduled. A band above the balance when
+    ///     the notional is first paid is refused: the document's slices lie within it.
+    /// </summary>
+    private static (double Unscheduled, double Scheduled, double Loss)? SliceNotional(DynamicGroup ownGroup,
+        IReadOnlyList<DynamicGroup> groups, IEnumerable<PeriodCashflows> periodCfs, DynamicClass notionalClass,
+        string stated, NotionalSlice slice, DateTime cashflowDate)
+    {
+        var references = stated.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var reference = references[0];
+        double begin = 0, scheduled = 0, unscheduled = 0, loss = 0;
+        var classes = references.Select(r => groups.Select(g => g.ClassByName(r)).FirstOrDefault(c => c != null)).ToList();
+        if (classes.All(c => c != null))
+        {
+            foreach (var c in classes)
+            {
+                var cf = c!.GetCashflow(cashflowDate);
+                begin += cf.BeginBalance;
+                scheduled += cf.ScheduledPrincipal;
+                unscheduled += cf.UnscheduledPrincipal;
+                loss += cf.Writedown;
+            }
+        }
+        else if (reference.StartsWith(SubgroupNotionalPrefix, StringComparison.Ordinal))
+        {
+            var key = reference[SubgroupNotionalPrefix.Length..];
+            var periodCf = periodCfs.SingleOrDefault(pcf => pcf.GroupNum == ownGroup.GroupNum);
+            if (periodCf == null)
+                return null;
+            if (periodCf.StatedSubgroups == null || !periodCf.StatedSubgroups.Contains(key))
+                throw new DealModelingException(ownGroup.Deal.DealName,
+                    $"Notional class '{notionalClass.Tranche.TrancheName}' follows subgroup {key}, which " +
+                    "the collateral does not state.");
+            if (periodCf.Subgroups == null || !periodCf.Subgroups.TryGetValue(key, out var sub))
+                return null;
+            (begin, scheduled, unscheduled, loss) = (sub.BeginBalance, sub.Scheduled, sub.Unscheduled + sub.Recovery,
+                sub.Loss);
+        }
+        else
+        {
+            var periodCf = periodCfs.SingleOrDefault(pcf => pcf.GroupNum == reference[GroupNotionalPrefix.Length..]);
+            if (periodCf == null)
+                return null;
+            (begin, scheduled, unscheduled, loss) = (periodCf.BeginBalance, periodCf.ScheduledPrincipal,
+                periodCf.UnscheduledPrincipal + periodCf.RecoveryPrincipal, periodCf.CollateralLoss);
+        }
+
+        if (Math.Abs(notionalClass.BeginBalance(cashflowDate) - notionalClass.Tranche.OriginalBalance) < 0.01 &&
+            begin < slice.To - 0.01)
+            throw new DealModelingException(ownGroup.Deal.DealName,
+                $"Notional class '{notionalClass.Tranche.TrancheName}' follows the band ${slice.From:N2} to " +
+                $"${slice.To:N2} of {stated}, whose balance is ${begin:N2} when the class is first " +
+                "paid: the band is above the balance.");
+        var width = slice.To - slice.From;
+        var weight = notionalClass.Tranche.OriginalBalance / width;
+        double Band(double balance) => Math.Clamp(balance - slice.From, 0, width);
+        var principal = scheduled + unscheduled;
+        var paid = weight * (Band(begin) - Band(begin - principal));
+        var lost = weight * (Band(begin - principal) - Band(begin - principal - loss));
+        return principal > 0 && scheduled >= 0 && unscheduled >= 0
+            ? (paid * unscheduled / principal, paid * scheduled / principal, lost)
+            : (0, paid, lost);
+    }
+
     protected void PayNotionalClasses(DateTime cashflowDate, IEnumerable<DynamicGroup> dynGroups,
         IEnumerable<PeriodCashflows> periodCfs)
     {
@@ -241,6 +314,30 @@ public abstract class BaseStructure : IWaterfall
         {
             foreach (var (notionalClass, notionals, propClasses) in NotionalPlan(dynGroup, groupList))
             {
+                // A notional that ends ("for the first six Accrual Periods and 0% thereafter"): on
+                // the first cash-flow date on or after its end, what is left of it is paid off, so
+                // it accrues this period's interest and none after. From then on it follows nothing:
+                // the principal of the classes it followed would run it below zero.
+                if (notionalClass.DealStructure.NotionalEndDate is { } end && cashflowDate >= end)
+                {
+                    notionalClass.Pay(cashflowDate, 0, Math.Max(notionalClass.CurrentBalance(cashflowDate), 0));
+                    continue;
+                }
+
+                // A band of one group's or subgroup's collateral, or of classes ("the first $X of the Subgroup
+                // 5A Trust Assets", "of GA, GB and GZ (in the aggregate)"): it follows that band alone.
+                if (notionalClass.DealStructure.NotionalSlice is { } slice)
+                {
+                    if (SliceNotional(dynGroup, groupList, periodCfs, notionalClass,
+                            notionalClass.DealStructure.ExchangableTranche!, slice, cashflowDate) is { } band)
+                    {
+                        notionalClass.Pay(cashflowDate, band.Unscheduled, band.Scheduled);
+                        notionalClass.Writedown(cashflowDate, band.Loss);
+                    }
+
+                    continue;
+                }
+
                 var proportion = notionalClass.Tranche.OriginalBalance /
                                  propClasses.Sum(pc => pc.Tranche.OriginalBalance);
 
@@ -431,9 +528,19 @@ public abstract class BaseStructure : IWaterfall
 
             double usp = 0, sp = 0, wd = 0;
             var stated = exchClass.DealStructure?.NotionalReference;
-            var weighted = IsWeightedCollateralNotional(stated, exchClass.DealStructure?.NotionalWeights);
-            var notional = IsSubgroupNotional(stated) || weighted ? null : NotionalReferenceOf(groups, exchClass);
-            if (weighted)
+            var slice = exchClass.DealStructure?.NotionalSlice;
+            var weighted = slice == null && IsWeightedCollateralNotional(stated, exchClass.DealStructure?.NotionalWeights);
+            var notional = slice != null || IsSubgroupNotional(stated) || weighted
+                ? null
+                : NotionalReferenceOf(groups, exchClass);
+            if (slice != null)
+            {
+                // A band of one group's or subgroup's collateral or of classes, as a notional class's on it
+                // is (PayNotionalClasses).
+                if (SliceNotional(exchClass.DynamicGroup, groups, cfs, exchClass, stated!, slice, cashflowDate) is { } band)
+                    (usp, sp, wd) = (band.Unscheduled, band.Scheduled, band.Loss);
+            }
+            else if (weighted)
                 // Classes and collateral together, each at its stated share ("60% of the Group 9 Trust
                 // Assets and 10% of Class HA"), as a notional class's on them is (PayNotionalClasses).
                 (usp, sp, wd) = WeightedNotional(groups, cfs, exchClass, stated!,

@@ -23,6 +23,17 @@ public interface IDealStructure
     /// </summary>
     IReadOnlyDictionary<string, double>? NotionalWeights { get; }
 
+    /// <summary>
+    ///     A notional class whose notional ends: it is paid off, whole, at the first cash-flow date on
+    ///     or after this date. Null: it runs for the life of what it follows.
+    /// </summary>
+    DateTime? NotionalEndDate { get; }
+
+    ///     A notional on a dollar band of one group's or subgroup's collateral, or of classes (<see cref="DataObjects.NotionalSlice" />),
+    ///     or null.
+    /// </summary>
+    NotionalSlice? NotionalSlice { get; }
+
     PayFromEnum PayFromEnum { get; }
 }
 
