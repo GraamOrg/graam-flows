@@ -366,11 +366,29 @@ namespace GraamFlows.RulesEngine
         /// </summary>
         protected double SUBGROUP_NET_WAC(params string[] subgroups)
         {
-            var names = subgroups.SelectMany(s => s.Split(',')).Select(s => s.Trim()).ToList();
-            var owner = _rateGroup.DynamicDeal ?? throw new DealModelingException(_rateGroup.Deal.DealName,
-                $"SUBGROUP_NET_WAC('{string.Join(",", names)}'): the run states no collateral by subgroup.");
-            return owner.SubgroupNetWac(_rateGroup.GroupNum, names);
+            var names = SubgroupNames(subgroups);
+            return SubgroupOwner("SUBGROUP_NET_WAC", names).SubgroupNetWac(_rateGroup.GroupNum, names);
         }
+
+        /// <summary>
+        ///     The balance of a subgroup's collateral at the start of the period, or of several together, named
+        ///     as for <c>SUBGROUP_NET_WAC</c>. For a rate a document strikes on a subgroup's share: the group's
+        ///     WACR "with the Interest Rates for the certificates included in Subgroup 1B assumed to be 3.60%" is
+        ///     <c>(SUBGROUP_BEGIN_BALANCE('1A') * SUBGROUP_NET_WAC('1A') + SUBGROUP_BEGIN_BALANCE('1B') * 3.6) /
+        ///     SUBGROUP_BEGIN_BALANCE('1A,1B')</c>. 0 once their collateral has paid off.
+        /// </summary>
+        protected double SUBGROUP_BEGIN_BALANCE(params string[] subgroups)
+        {
+            var names = SubgroupNames(subgroups);
+            return SubgroupOwner("SUBGROUP_BEGIN_BALANCE", names).SubgroupBeginBalance(_rateGroup.GroupNum, names);
+        }
+
+        private static List<string> SubgroupNames(IEnumerable<string> subgroups) =>
+            subgroups.SelectMany(s => s.Split(',')).Select(s => s.Trim()).ToList();
+
+        private DynamicDeal SubgroupOwner(string function, List<string> names) =>
+            _rateGroup.DynamicDeal ?? throw new DealModelingException(_rateGroup.Deal.DealName,
+                $"{function}('{string.Join(",", names)}'): the run states no collateral by subgroup.");
 
         /// <summary>
         /// Prevents a class or tag from recieving any principal
