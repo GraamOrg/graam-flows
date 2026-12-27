@@ -81,6 +81,13 @@ public static class UnifiedWaterfallBuilder
                 ? ExchangeNotional(t, byName, PoolReferences(waterfall))
                 : null;
             var weights = NotionalWeightsOf(t, payFrom, payFrom == "Exchange" ? exchangeNotional : exchangableTranche);
+            var slice = NotionalSliceOf(t, payFrom, payFrom == "Exchange" ? exchangeNotional : exchangableTranche,
+                PoolReferences(waterfall), byName);
+            // Only a notional class's notional ends (PayNotionalClasses).
+            if (t.NotionalEndDate != null && payFrom != "Notional")
+                throw new InvalidOperationException(
+                    $"'{t.TrancheName}' states a notionalEndDate but is paid '{payFrom}': only a class paid on a " +
+                    "notional has one that ends.");
             return new DealStructureDto
             {
                 ClassGroupName = t.TrancheName,
@@ -92,7 +99,9 @@ public static class UnifiedWaterfallBuilder
                 GroupNum = groupNum,
                 ExchangableTranche = exchangableTranche,
                 NotionalWeights = weights,
-                NotionalReference = exchangeNotional
+                NotionalReference = exchangeNotional,
+                NotionalEndDate = t.NotionalEndDate,
+                NotionalSlice = slice
             };
         }).ToList();
     }
@@ -148,6 +157,50 @@ public static class UnifiedWaterfallBuilder
         return new Dictionary<string, double>(t.NotionalWeights);
     }
 
+    /// <summary>
+    ///     The band a notional class follows (<see cref="TrancheDto.NotionalSlice" />), checked, or null when it
+    ///     states none. Refused: a band on a class not paid on a notional it states; on anything but one group's
+    ///     or one subgroup's collateral, named alone, or one or more classes with principal, each once (a band of
+    ///     their balances together); classes at different shares; one that is not a band of a
+    ///     balance (a bound below 0, or a top not above its bottom); and an original balance a dollar or more from
+    ///     its weight times the band's width (a document prints it to the whole dollar).
+    /// </summary>
+    private static NotionalSliceDto? NotionalSliceOf(TrancheDto t, string payFrom, string? followed,
+        IReadOnlyCollection<string> poolReferences, IReadOnlyDictionary<string, TrancheDto> byName)
+    {
+        if (t.NotionalSlice is not { } slice)
+            return null;
+        if (payFrom != "Notional" && !(payFrom == "Exchange" && followed != null))
+            throw new InvalidOperationException(
+                $"'{t.TrancheName}' states a notionalSlice but is paid '{payFrom}', not on a notional it states.");
+        var refs = (followed ?? "").Split(',').Select(r => r.Trim()).Where(r => r.Length > 0).ToList();
+        bool HasPrincipal(string r) => byName.TryGetValue(r, out var c) &&
+            !string.Equals(c.CashflowType, "IO", StringComparison.OrdinalIgnoreCase);
+        var collateral = refs.Count == 1 && (IsSubgroupReference(refs[0]) || poolReferences.Contains(refs[0]));
+        if (!collateral && (refs.Count == 0 || refs.Distinct().Count() != refs.Count || !refs.All(HasPrincipal)))
+            throw new InvalidOperationException(
+                $"'{t.TrancheName}' states a notionalSlice on '{followed}': a band is of one group's or one " +
+                "subgroup's collateral (\"GROUP_2\", \"SUBGROUP_5A\"), named alone, or of classes with principal, " +
+                "each named once.");
+        if (t.NotionalWeights is { Count: > 0 } shares && refs.Select(r => shares[r]).Distinct().Count() > 1)
+            throw new InvalidOperationException(
+                $"'{t.TrancheName}' states a notionalSlice of {followed} at different notionalWeights: a band of " +
+                "classes is of their balances together, at one share.");
+        if (!double.IsFinite(slice.From) || !double.IsFinite(slice.To) || slice.From < 0 || slice.To <= slice.From)
+            throw new InvalidOperationException(
+                $"'{t.TrancheName}' states a notionalSlice from {slice.From} to {slice.To}: a band of a balance runs " +
+                "from 0 or more up to a larger amount.");
+        var weight = t.NotionalWeights?.GetValueOrDefault(refs[0]) ?? 1.0;
+        // A document prints the class's notional to the whole dollar, most often rounded down: 90% of the
+        // first $6,821,674 of KF is $6,139,506.60, printed $6,139,506 (GNMA 2018-071's SL).
+        if (Math.Abs(t.OriginalBalance - weight * (slice.To - slice.From)) >= 1)
+            throw new InvalidOperationException(
+                $"'{t.TrancheName}' has an original balance of {t.OriginalBalance:N2}, not its notionalSlice's " +
+                $"{weight * (slice.To - slice.From):N2} ({weight:G} of the band from {slice.From:N2} to " +
+                $"{slice.To:N2}).");
+        return slice;
+    }
+
     /// <summary>A notional reference to a subgroup's collateral: "SUBGROUP_1B".</summary>
     private static bool IsSubgroupReference(string reference) =>
         reference.StartsWith("SUBGROUP_", StringComparison.Ordinal) && reference.Length > 9;
@@ -198,6 +251,10 @@ public static class UnifiedWaterfallBuilder
             return null;
         if (WeightedCollateralReferences(t, refs, byName, poolReferences) is { } weighted)
             return weighted;
+        // A band of one group's collateral ("the first $X of the Group 2 Trust Assets"): that group alone,
+        // checked by NotionalSliceOf.
+        if (t.NotionalSlice != null && refs.Count == 1 && poolReferences.Contains(refs[0]))
+            return refs[0];
         // On subgroups' collateral (a Ginnie Mae MX class's "100% of the Subgroup 6B and 6C Trust
         // Assets"): it falls as their balance does (BaseStructure.SubgroupNotional). Subgroups only,
         // each once; that its group's collateral states each is checked when the run reads its rows.
