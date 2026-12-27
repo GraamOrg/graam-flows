@@ -178,6 +178,43 @@ public class SubgroupNetWacTests
         ShouldAccrueAt(Ok(alone, "A"), p => p <= 12 ? Expected(alone, p, "Q") : 0);
     }
 
+    private static double Opening(WaterfallRequest request, int period, string sub) =>
+        request.CollateralCashflows.Where(r => r.Period == period && r.Subgroup == sub).Sum(r => r.BeginBalance);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(12)]
+    public void A_pools_rate_with_one_subgroups_assumed(int? qPaysOffAt)
+    {
+        // "the WACR, with the Interest Rates for the certificates included in Subgroup Q assumed to be 3.60%"
+        var request = Request("(SUBGROUP_BEGIN_BALANCE('R') * SUBGROUP_NET_WAC('R') + SUBGROUP_BEGIN_BALANCE('Q') * 3.6)" +
+                              " / SUBGROUP_BEGIN_BALANCE('Q,R')", qPaysOffAt: qPaysOffAt);
+        ShouldAccrueAt(Ok(request, "A"), p =>
+        {
+            double q = Opening(request, p, "Q"), r = Opening(request, p, "R");
+            return (r * Expected(request, p, "R") + q * 3.6) / (q + r);
+        });
+    }
+
+    [Fact]
+    public void A_subgroups_share_of_the_balance_times_its_excess()
+    {
+        // The product of Q's share of the balance and Q's WACR less 1.35%: 0 once Q has paid off.
+        var request = Request("SUBGROUP_BEGIN_BALANCE('Q') / SUBGROUP_BEGIN_BALANCE('Q', 'R') * (SUBGROUP_NET_WAC('Q') - 1.35)",
+            qPaysOffAt: 12);
+        ShouldAccrueAt(Ok(request, "A"), p =>
+            Opening(request, p, "Q") / (Opening(request, p, "Q") + Opening(request, p, "R")) *
+            (Expected(request, p, "Q") - 1.35));
+        Opening(request, 13, "Q").Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("SUBGROUP_BEGIN_BALANCE('Z')", "SUBGROUP_BEGIN_BALANCE('Z') names subgroup Z")]
+    [InlineData("SUBGROUP_BEGIN_BALANCE('Q,Q')", "twice")]
+    [InlineData("SUBGROUP_BEGIN_BALANCE()", "names no subgroup")]
+    public void A_balance_of_a_subgroup_the_deal_does_not_have_is_refused(string formula, string why) =>
+        Refusal(Request(formula)).Replace("\\u0027", "'").Should().Contain(why);
+
     [Fact]
     public void An_accreting_subgroups_net_wac_is_struck_on_its_accrued_interest()
     {
