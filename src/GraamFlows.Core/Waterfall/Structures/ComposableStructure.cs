@@ -74,6 +74,8 @@ public class ComposableStructure : BaseStructure
             : deal.ExecutionOrder.ToList();
 
         var dealTerminated = false;
+        // Groups redeemed by a call of their own while other groups run on (see CallEndsOnlyItsGroup).
+        var redeemed = new HashSet<string>(StringComparer.Ordinal);
         _cashLedger = deal.ReportCashLedger ? new CashLedger() : null;
         _interestDiversions = new List<InterestDiversionResult>();
         _unpaidAfterInterest = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
@@ -152,9 +154,16 @@ public class ComposableStructure : BaseStructure
                 .Select(s => (Subgroup: s, Group: g.Key)))
             .ToLookup(s => s.Subgroup, s => s.Group, StringComparer.Ordinal);
 
-        foreach (var period in periodCashflows.GroupBy(pc => pc.CashflowDate))
+        foreach (var dated in periodCashflows.GroupBy(pc => pc.CashflowDate))
         {
             if (dealTerminated)
+                break;
+
+            // A redeemed group's collateral has left the deal: no test, rate or class reads it again.
+            var period = redeemed.Count == 0
+                ? dated
+                : dated.Where(pc => !redeemed.Contains(pc.GroupNum)).GroupBy(pc => pc.CashflowDate).SingleOrDefault();
+            if (period == null)
                 break;
 
             foreach (var started in waiting.Where(w => w.Value.Start <= period.Key).Select(w => w.Key).ToList())
@@ -476,7 +485,10 @@ public class ComposableStructure : BaseStructure
                         _cashLedger.Record("TERMINATION", adjPeriodCf.CashflowDate, payoff, payoff);
                     }
 
-                    dealTerminated = true;
+                    if (CallEndsOnlyItsGroup(deal, dynDeal, dynGroup, triggerValues))
+                        redeemed.Add(dynGroup.GroupNum);
+                    else
+                        dealTerminated = true;
                 }
 
                 PayPenaltiesAfterPayments(dynGroup, adjPeriodCf);
@@ -548,6 +560,31 @@ public class ComposableStructure : BaseStructure
         dealCashflows.InterestDiversions = _interestDiversions;
         dealCashflows.CashLedger = _cashLedger;
         return dealCashflows;
+    }
+
+    /// <summary>
+    ///     Whether the termination <paramref name="group" /> just took redeems its own classes only, and
+    ///     the other groups run on to theirs: STACR 2019-FTR3 redeems each Reference Pool's class on "the
+    ///     Payment Date in which the aggregate UPB of the Reference Obligations is less than or equal to
+    ///     10% of the Cut-off Date Balance of the Corresponding Reference Pool", and its four pools reach
+    ///     that months apart. So it does when every group states a call of that kind for itself and the
+    ///     groups share no class paid from collateral. A call stated for the deal (group "0"), or for one
+    ///     group of a deal whose others state none, ends the deal, as every call did before.
+    /// </summary>
+    private static bool CallEndsOnlyItsGroup(IDeal deal, DynamicDeal dynDeal, DynamicGroup group,
+        IEnumerable<TriggerValue> triggerValues)
+    {
+        if (dynDeal.DynamicGroups.Count < 2 || dynDeal.DynamicGroups.Any(g => g.HasCrossedGroups))
+            return false;
+
+        var fired = triggerValues.Where(tv => tv.TriggerResultType == TriggerValueType.Executer &&
+                                              tv.TriggerExecuter?.TriggerExecType == TriggerExecutionType.Terminate)
+            .Select(tv => tv.TriggerName).ToHashSet(StringComparer.Ordinal);
+        var calls = deal.DealTriggers.Where(t => fired.Contains(t.TriggerName) &&
+                                                 (t.GroupNum == group.GroupNum || TriggerExtensions.IsDealWide(t))).ToList();
+        return calls.Count > 0 && calls.All(call => call.GroupNum == group.GroupNum &&
+            dynDeal.DynamicGroups.All(g => deal.DealTriggers.Any(t =>
+                t.GroupNum == g.GroupNum && t.TriggerType == call.TriggerType && t.IsMandatory == call.IsMandatory)));
     }
 
     /// <summary>
