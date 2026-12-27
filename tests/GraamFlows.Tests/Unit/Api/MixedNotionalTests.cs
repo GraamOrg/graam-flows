@@ -238,6 +238,43 @@ public class MixedNotionalTests
             (a, b) => Math.Abs(a - b) < 0.005);
     }
 
+    [Fact]
+    public void An_mx_interest_only_class_of_two_groups_follows_a_subgroup_of_one_and_a_class_of_the_other()
+    {
+        // GNMA 2024-004's CS shape: received for an interest-only class on Subgroup X (Group 1) and one on
+        // Class C (Group 2), its notional stated on both. It is in no one group; the subgroup is Group 1's.
+        var onX = new Notional("SX", "1", "SUBGROUP_X", new Dictionary<string, double> { ["SUBGROUP_X"] = 1.0 }, X);
+        var onC = new Notional("SC", "2", "C", new Dictionary<string, double> { ["C"] = 1.0 }, 50_000_000);
+        var mx = new Notional("CS", "0", "SUBGROUP_X,C",
+            new Dictionary<string, double> { ["SUBGROUP_X"] = 1.0, ["C"] = 1.0 }, X + 50_000_000, Exchange: true,
+            Component: "SX");
+        var request = Request(onX, onC, mx);
+        request.Deal.ExchangeShares!.Single().Shares = new List<ExShareDto>
+            { new() { TrancheName = "SX", ShareAmount = X }, new() { TrancheName = "SC", ShareAmount = 50_000_000 } };
+        var cf = Ok(request);
+        IsTheWeightedSum(cf, mx);
+        foreach (var row in cf["CS"])
+            row.Interest.Should().BeApproximately(
+                new[] { "SX", "SC" }.Sum(c => cf[c].SingleOrDefault(r => r.CashflowDate == row.CashflowDate)?.Interest ?? 0),
+                0.01, $"its components' interest on {row.CashflowDate:yyyy-MM-dd}");
+    }
+
+    [Fact]
+    public void A_notional_class_follows_another_groups_subgroup()
+    {
+        var n = new Notional("N6", "2", "SUBGROUP_X,C",
+            new Dictionary<string, double> { ["SUBGROUP_X"] = 0.7, ["C"] = 0.2 }, 0.7 * X + 0.2 * 50_000_000);
+        IsTheWeightedSum(Ok(Request(n)), n);
+    }
+
+    [Fact]
+    public void A_mix_naming_a_subgroup_no_group_states_is_refused()
+    {
+        Refusal(Request(new Notional("N7", "2", "SUBGROUP_Z,C",
+                new Dictionary<string, double> { ["SUBGROUP_Z"] = 0.7, ["C"] = 0.2 }, 38_000_000)))
+            .Should().Contain("follows subgroup Z, which the collateral does not state");
+    }
+
     private static readonly Notional HalfOfGroup2 = new("N5", "1", "GROUP_2", null, 0.5 * G2);
 
     [Fact]

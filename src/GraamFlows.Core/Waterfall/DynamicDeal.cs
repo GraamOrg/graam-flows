@@ -45,6 +45,25 @@ public class DynamicDeal
         Array.Empty<(string Subgroup, string Group)>().ToLookup(s => s.Subgroup, s => s.Group);
 
     /// <summary>
+    ///     The group whose collateral states <paramref name="subgroup" />: <paramref name="groupNum" /> when it
+    ///     does, else the one other group that does. Refused, <paramref name="call" /> first, when none does or
+    ///     several others do.
+    /// </summary>
+    internal string GroupOfSubgroup(string call, string groupNum, string subgroup)
+    {
+        var groups = GroupsBySubgroup[subgroup].ToList();
+        if (groups.Count == 0)
+            throw new DealModelingException(Deal.DealName,
+                $"{call} subgroup {subgroup}, which the collateral does not state.");
+        if (groups.Contains(groupNum))
+            return groupNum;
+        if (groups.Count > 1)
+            throw new DealModelingException(Deal.DealName,
+                $"{call} subgroup {subgroup}, which groups {string.Join(" and ", groups)} both state.");
+        return groups[0];
+    }
+
+    /// <summary>
     ///     The net WAC of <paramref name="subgroups" />' collateral for the month being run, percent per
     ///     annum: their net interest over their balance at the start of it, together, as a group's own net
     ///     WAC is struck. A subgroup is <paramref name="groupNum" />'s when that group states it, else the
@@ -79,14 +98,7 @@ public class DynamicDeal
         var present = new List<SubgroupPrincipal>();
         foreach (var name in subgroups)
         {
-            var groups = GroupsBySubgroup[name].ToList();
-            if (groups.Count == 0)
-                throw new DealModelingException(Deal.DealName,
-                    $"{call} names subgroup {name}, which the collateral does not state.");
-            if (groups.Count > 1 && !groups.Contains(groupNum))
-                throw new DealModelingException(Deal.DealName,
-                    $"{call} names subgroup {name}, which groups {string.Join(" and ", groups)} both state.");
-            var group = groups.Contains(groupNum) ? groupNum : groups[0];
+            var group = GroupOfSubgroup($"{call} names", groupNum, name);
             if (CollatRows.TryGetValue(group, out var row) && row.Subgroups != null &&
                 row.Subgroups.TryGetValue(name, out var sub) && sub.BeginBalance > 0)
                 present.Add(sub);
