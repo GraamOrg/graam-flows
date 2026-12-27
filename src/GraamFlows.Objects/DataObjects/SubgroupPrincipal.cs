@@ -20,6 +20,12 @@ public class SubgroupPrincipal
     public double Loss { get; set; }
 
     /// <summary>
+    ///     The interest the subgroup's collateral accrued in the period, net of its fees: over
+    ///     <see cref="BeginBalance" />, the subgroup's net WAC (<c>SUBGROUP_NET_WAC</c>).
+    /// </summary>
+    public double NetInterest { get; set; }
+
+    /// <summary>
     ///     The subgroup is interest-only classes held (a mixed group's Underlying Certificates that are IOs): its
     ///     begin balance is their notional and <see cref="Unscheduled" /> is the notional's fall, never principal
     ///     paid. A notional on the subgroup follows it; a SUBGROUP_SPLIT does not pay it.
@@ -31,13 +37,13 @@ public class SubgroupPrincipal
         return new SubgroupPrincipal
         {
             Scheduled = Scheduled, Unscheduled = Unscheduled, Recovery = Recovery, BeginBalance = BeginBalance,
-            Loss = Loss, Notional = Notional
+            Loss = Loss, NetInterest = NetInterest, Notional = Notional
         };
     }
 
     /// <summary>
-    ///     Another row of the same subgroup and date (merged), or the next period of a fold: principal
-    ///     and loss add; the begin balance is the earlier one's (a fold) or both rows' (a merge), as
+    ///     Another row of the same subgroup and date (merged), or the next period of a fold: principal,
+    ///     loss and interest add; the begin balance is the earlier one's (a fold) or both rows' (a merge), as
     ///     <paramref name="sameDate" /> says.
     /// </summary>
     public void Add(SubgroupPrincipal other, bool sameDate = true)
@@ -46,6 +52,7 @@ public class SubgroupPrincipal
         Unscheduled += other.Unscheduled;
         Recovery += other.Recovery;
         Loss += other.Loss;
+        NetInterest += other.NetInterest;
         Notional |= other.Notional;
         if (sameDate)
             BeginBalance += other.BeginBalance;

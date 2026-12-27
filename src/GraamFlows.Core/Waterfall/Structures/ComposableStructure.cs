@@ -136,16 +136,21 @@ public class ComposableStructure : BaseStructure
         // A group that starts after the deal's first month is made here too, and until it starts its
         // collateral stands at the balance it will open with: a deal-wide test or another group's rule
         // reads it as outstanding, not as absent.
-        var waiting = new Dictionary<string, (DateTime Start, double Opening)>(StringComparer.Ordinal);
+        var waiting = new Dictionary<string, (DateTime Start, double Opening, PeriodCashflows Row)>(StringComparer.Ordinal);
         if (groupStarts != null)
             foreach (var first in periodCashflows.GroupBy(pc => pc.GroupNum).Select(g => g.First())
                          .Where(pc => dynDeal.GetGroup(pc.GroupNum) == null))
             {
-                waiting[first.GroupNum] = (first.CashflowDate, first.BeginBalance);
+                waiting[first.GroupNum] = (first.CashflowDate, first.BeginBalance, first);
                 dynDeal.AddGroup(new DynamicGroup(dynDeal.DynamicGroups.LastOrDefault(), formulaExecutor,
                     firstProjectionDate, deal, first.GroupNum,
                     first.BeginBalance + first.AccumForbearance + first.ForbearanceLiquidated));
             }
+
+        dynDeal.GroupsBySubgroup = periodCashflows.GroupBy(pc => pc.GroupNum)
+            .SelectMany(g => g.SelectMany(pc => pc.Subgroups?.Keys ?? Enumerable.Empty<string>()).Distinct()
+                .Select(s => (Subgroup: s, Group: g.Key)))
+            .ToLookup(s => s.Subgroup, s => s.Group, StringComparer.Ordinal);
 
         foreach (var period in periodCashflows.GroupBy(pc => pc.CashflowDate))
         {
@@ -166,6 +171,11 @@ public class ComposableStructure : BaseStructure
             foreach (var (group, w) in waiting)
                 collatOpenings[group] = w.Opening;
             dynDeal.CollatOpenings = collatOpenings;
+            // A subgroup's net WAC is struck on the month's own row, as the group's is below.
+            var collatRows = period.ToDictionary(p => p.GroupNum);
+            foreach (var (group, w) in waiting)
+                collatRows[group] = w.Row;
+            dynDeal.CollatRows = collatRows;
 
             // Compute collateral WAC
             var totalBeginBalance = period.Sum(p => p.BeginBalance);
