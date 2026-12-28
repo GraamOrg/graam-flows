@@ -14,15 +14,10 @@ namespace GraamFlows.Tests.Unit.Api;
 ///     `FirstSettleDate` decides the first period's accrual, and until now the only way to
 ///     state it was the deal's `ClosingDate`. A note whose first Accrual Period begins BEFORE
 ///     closing is bought with accrued interest, and the gap is real money: an NQM deal
-///     closes 2025-04-14, first pays 2025-04-25, and states a thirty-day first Accrual
-///     Period, so its notes are dated 2025-03-25. The closing-date derivation books eleven
+///     closes 2025-04-14, first pays 2025-04-25, and accrues from 2025-03-01, the calendar
+///     month before (a 24-day delay). The closing-date derivation books eleven
 ///     days of interest where the document books thirty — measured, 730,090 against
 ///     1,991,154 on Class A-1.
-///
-///     `CapFirstAccrualToOnePeriod` does not reach it: that caps a stub LONGER than one
-///     period, and deliberately preserves a short one (a settlement a few days before the
-///     first pay date is a real shape). A dated date is the other direction, and nothing
-///     could express it.
 ///
 ///     BOTH READERS, for the reason `FirstPeriodCollateralPolicyWiringTests` exists: the API
 ///     controller and the CLI runner consume the SAME `DealDto`, and a field only one of them
@@ -37,7 +32,7 @@ public class TrancheDatedDateWiringTests
     private static readonly DateTime FactorDate = new(2024, 1, 1);
     private static readonly DateTime FirstPay = new(2025, 4, 25);
     private static readonly DateTime Closing = new(2025, 4, 14);
-    private static readonly DateTime Dated = new(2025, 3, 25);
+    private static readonly DateTime Dated = new(2025, 3, 1);
 
     private static IDeal Build(Type owner, DealDto dto)
     {
@@ -76,6 +71,15 @@ public class TrancheDatedDateWiringTests
         Build(reader, Dto(Dated, Closing, FirstPay)).Tranches.Single().FirstSettleDate
             .Should().Be(Dated,
                 "a dated date the caller stated must not be replaced by the closing date");
+    }
+
+    [Theory]
+    [MemberData(nameof(Readers))]
+    public void EveryReaderSaysWhetherTheClassStatedIt(Type reader)
+    {
+        // Only a stated start is the document's own date, whose period ends PayDelay days before payment.
+        Build(reader, Dto(Dated, Closing, FirstPay)).Tranches.Single().StatesAccrualStart.Should().BeTrue();
+        Build(reader, Dto(null, Closing, FirstPay)).Tranches.Single().StatesAccrualStart.Should().BeFalse();
     }
 
     [Theory]

@@ -369,6 +369,7 @@ public class WaterfallController : ControllerBase
                 // A class states its own DATED DATE when the document dates it before closing —
                 // the first Accrual Period then runs from that date and the buyer settles with
                 // accrued interest. Absent, the derivation is exactly what it always was.
+                StatesAccrualStart = trancheDto.FirstSettleDate != null,
                 FirstSettleDate = trancheDto.FirstSettleDate
                     ?? dto.ClosingDate
                     ?? (trancheDto.FirstPayDate.HasValue

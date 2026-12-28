@@ -21,6 +21,7 @@ public class Tranche : ITranche
     public DateTime LegalMaturityDate { get; set; }
     public DateTime FirstPayDate { get; set; }
     public DateTime FirstSettleDate { get; set; }
+    public bool StatesAccrualStart { get; set; }
     public int PayFrequency { get; set; }
     public int PayDelay { get; set; }
     public int PayDay { get; set; }

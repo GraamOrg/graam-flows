@@ -202,11 +202,22 @@ public class GroupFirstPayDatesTests
         var stated = Ok(Late()).TrancheCashflows;
         var taken = Ok(Late(r =>
         {
-            // The closing date, 47 days before the first Payment Date, would otherwise start the accrual.
-            foreach (var t in r.Deal.Tranches.Take(3)) (t.FirstPayDate, t.FirstSettleDate) = (null, null);
+            foreach (var t in r.Deal.Tranches.Take(3)) t.FirstPayDate = null;
         })).TrancheCashflows;
         Json(taken).Should().Be(Json(stated));
     }
+
+    [Fact]
+    public void A_class_that_states_no_accrual_start_accrues_from_closing_to_its_groups_first_Payment_Date()
+    {
+        var a = Ok(Late(r => r.Deal.Tranches[0].FirstSettleDate = null)).TrancheCashflows["A"];
+
+        a[0].CashflowDate.Should().Be(July);
+        a[0].AccrualDays.Should().Be(Days30360(Closing, July)).And.BeGreaterThan(30);
+    }
+
+    private static int Days30360(DateTime from, DateTime to) =>
+        (to.Year - from.Year) * 360 + (to.Month - from.Month) * 30 + to.Day - Math.Min(from.Day, 30);
 
     [Fact]
     public void An_actual_day_count_accrues_between_the_groups_own_Payment_Dates()

@@ -15,11 +15,17 @@ public interface ITranche
     DateTime LegalMaturityDate { get; }
     DateTime FirstPayDate { get; }
     /// <summary>
-    ///     Start of the first accrual period. Settable because Align re-dates the pool onto
-    ///     the pay schedule and the accrual has to move with the cash (#4848); both
-    ///     implementations already exposed a setter.
+    ///     Start of the first accrual period. Where the class states it (<see cref="StatesAccrualStart" />)
+    ///     it is the document's own date, and the period ends <see cref="PayDelay" /> days before the
+    ///     first Payment Date.
     /// </summary>
-    DateTime FirstSettleDate { get; set; }
+    DateTime FirstSettleDate { get; }
+
+    /// <summary>
+    ///     The request states this class's accrual start; false when <see cref="FirstSettleDate" /> was
+    ///     derived from the closing date or the first Payment Date.
+    /// </summary>
+    bool StatesAccrualStart => false;
     int PayFrequency { get; }
     int PayDelay { get; }
     int PayDay { get; }

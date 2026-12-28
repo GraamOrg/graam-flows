@@ -50,7 +50,7 @@ public static class DynamicClassExtensions
                         startAccPeriod = dynTran.AdjustedCashflowDate(dynClass.Cashflows.First().Key.AddMonths(-1));
                     if (dynTran.Cashflows.Any() && dynTran.AdjustedCashflowDate(dynTran.Tranche.FirstPayDate).Date ==
                         dynTran.Cashflows.First().Key.Date)
-                        startAccPeriod = dynTran.Tranche.FirstSettleDate;
+                        startAccPeriod = dynTran.Tranche.AccrualStartOnPaymentDates();
 
                     var tranCashFlows = new TrancheCashflows(dynTran.Tranche, dayCounter, assumps, dynTran.Cashflows,
                         startAccPeriod);

@@ -125,9 +125,7 @@ public sealed class GroupStarts
     /// <summary>
     ///     <c>Align</c>, group by group: a group whose collateral opens before its own first Payment
     ///     Date's month has its i-th month moved to its i-th Payment Date, so each collateral month still
-    ///     funds one distribution, and its classes' first accrual is held to one period before their own
-    ///     first Payment Date (a class dated later keeps its date). Classes of a group that starts after
-    ///     the deal's first month are held to that whether or not its rows had to move.
+    ///     funds one distribution. The classes accrue from their own dates (<see cref="ITranche.FirstSettleDate" />).
     /// </summary>
     public IList<PeriodCashflows> Align(IList<PeriodCashflows> collateral)
     {
@@ -157,19 +155,6 @@ public sealed class GroupStarts
                 }));
             else
                 result.AddRange(rows);
-
-        foreach (var structure in deal.DealStructures)
-        {
-            var start = Of(structure);
-            var moved = structure.GroupNum == SharedGroup
-                ? early.Any(g => Month(deal.GroupFirstPayDates[g]) == Month(start))
-                : early.Contains(structure.GroupNum);
-            if (!moved && Month(start) == Month(first))
-                continue;
-            foreach (var tranche in TranchesOf(structure))
-                if (tranche.FirstSettleDate < tranche.FirstPayDate.AddMonths(-1))
-                    tranche.FirstSettleDate = tranche.FirstPayDate.AddMonths(-1);
-        }
 
         return result;
     }
