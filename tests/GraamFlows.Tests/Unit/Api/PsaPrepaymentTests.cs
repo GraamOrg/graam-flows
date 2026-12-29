@@ -147,18 +147,35 @@ public class PsaPrepaymentTests
     [Theory]
     [InlineData(300.0)]
     [InlineData(5000.0)]
+    [InlineData(7500.0)]
+    [InlineData(10000.0)]
     public void A_Psa_Speed_Above_100_Is_Accepted(double speed)
     {
         Ok(Request("PSA", speed, NewLoan())).Cashflows.Should().NotBeEmpty();
     }
 
     [Fact]
-    public void A_Psa_Speed_Above_5000_Is_Refused_In_Psa_Words()
+    public void A_Psa_Speed_Above_10000_Is_Refused_In_Psa_Words()
     {
-        var error = Post(Request("PSA", 6000, NewLoan())).Should().BeOfType<BadRequestObjectResult>().Subject.Value!
+        var error = Post(Request("PSA", 10001, NewLoan())).Should().BeOfType<BadRequestObjectResult>().Subject.Value!
             .ToString();
 
-        error.Should().Contain("assumptions.cpr").And.Contain("PSA is a speed").And.Contain("5000");
+        error.Should().Contain("assumptions.cpr").And.Contain("PSA is a speed").And.Contain("10000");
+    }
+
+    [Fact]
+    public void A_Psa_Speed_Above_5000_Pays_The_Pool_Off_When_The_Ramp_Reaches_100_Cpr()
+    {
+        // Agency supplements print cells at up to 7,500 PSA. 7,500 PSA is 15% CPR in a loan's first
+        // month and 15% more each month: 90% in its sixth, and 100% from its seventh.
+        PsaRamp.Cpr(7500, 6).Should().BeApproximately(90.0, 1e-9);
+        PsaRamp.Cpr(7500, 7).Should().Be(100.0);
+
+        var balances = Ok(Request("PSA", 7500, NewLoan())).Cashflows.Select(c => c.Balance).ToList();
+
+        var paidOff = balances.FindIndex(b => b < 0.005);
+        balances.Take(paidOff).Should().OnlyContain(b => b > 0.005);
+        paidOff.Should().Be(6, "the loan's seventh month is the seventh row");
     }
 
     [Fact]

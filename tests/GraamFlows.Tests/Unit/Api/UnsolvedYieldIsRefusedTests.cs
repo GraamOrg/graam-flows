@@ -8,7 +8,8 @@ using Xunit;
 namespace GraamFlows.Tests.Unit.Api;
 
 /// <summary>
-///     The yield solver searches -100% to 10,000,000%. When no yield in that range hits the price,
+///     The yield solver searches -100% to 10,000,000%, and below -100% as far as a yield that
+///     compounds more than once a year goes (-200% semiannual, -1,200% monthly). When no yield in that range hits the price,
 ///     it used to return -100 as if it were the answer: a residual on a 1% OC sliver, paying
 ///     about 37x its face, priced at 100 came back "yielding -100%". A yield the solver did not
 ///     find is now a refusal that says which side of the range it lies on.
@@ -128,10 +129,37 @@ public class UnsolvedYieldIsRefusedTests
     [Fact]
     public void AStreamWorthAlmostNothingIsRefusedAsBelowTheRange()
     {
-        // 1,000,000 of face that returns 1 dollar in three years.
-        var refusal = RefusalOf(PriceAt(100, 1_000_000, new[] { (36, 0.0, 1.0) }));
+        // 1,000,000 of face that returns 1 dollar in one month: a loss no semiannual rate reaches
+        // before a half year keeps less than a billionth of its value.
+        var refusal = RefusalOf(PriceAt(100, 1_000_000, new[] { (1, 0.0, 1.0) }));
 
-        refusal.Should().Contain("yields less than -100%");
+        refusal.Should().Contain("yields less than -200%");
+    }
+
+    [Theory]
+    // Two Ginnie Mae interest-only classes print yields of -123.2% and -108.2%, bond-equivalent.
+    [InlineData("SemiAnnual", -123.2)]
+    [InlineData("SemiAnnual", -108.2)]
+    [InlineData("SemiAnnual", -180.0)]
+    [InlineData("Monthly", -111.0)]
+    [InlineData("Monthly", -124.0)]
+    [InlineData("Quarterly", -350.0)]
+    public void AYieldBelowMinusHundredIsSolved(string compounding, double yield)
+    {
+        // An interest-only strip of 0.5% on a notional that pays down 12% a month.
+        var flows = Enumerable.Range(1, 360)
+            .Select(m => (m, 66_000_000 * Math.Pow(0.88, m) * 0.005 / 12, 0.0)).ToList();
+        var priced = PriceRequest(0, 66_000_000, flows);
+        priced.Params.InputType = "yield";
+        priced.Params.InputValue = yield;
+        priced.Params.Compounding = compounding;
+        var controller = new PricingController(NullLogger<PricingController>.Instance);
+        var price = Solved(controller.Stats(priced)).Price!.Value;
+
+        var back = PriceRequest(price, 66_000_000, flows);
+        back.Params.Compounding = compounding;
+
+        Solved(controller.Stats(back)).Yield!.Value.Should().BeApproximately(yield, 1e-4);
     }
 
     [Fact]

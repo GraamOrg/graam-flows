@@ -158,7 +158,10 @@ public class Cashflow
         {
             // An ordinary yield is solved in the range it always was, on the same path, so its
             // answer is unchanged to the last digit. Only a price the cashflows are still worth
-            // more than at 1,000% is searched above it.
+            // more than at 1,000% is searched above it, and only one they are worth less than at
+            // -100% is searched below it.
+            if (objFunction.Value(MinSolvedYield) < 0)
+                return YieldBelowMinusHundred(objFunction) * 100;
             if (objFunction.Value(OrdinaryMaxYield) <= 0)
                 return solver.Solve(objFunction, .0000001, .10, MinSolvedYield, OrdinaryMaxYield) * 100;
             var wide = new Brent();
@@ -174,7 +177,54 @@ public class Cashflow
         }
     }
 
-    // The yields YieldFromPrice searches, as rates: -100% to 10,000,000%. An interest-only class
+    /// <summary>
+    ///     The yield, as a rate, of a price the cashflows are worth less than at -100%. The rate is
+    ///     nominal, so it runs on below -100% wherever it compounds more than once a year: a
+    ///     semiannual -120% is a loss of 60% every half year. It ends at -100% a PERIOD, which is
+    ///     minus the frequency (-200% semiannual, -1,200% monthly).
+    ///
+    ///     The search halves what is left of a period's value until the cashflows are worth the
+    ///     price, then solves inside that last halving, so it never values them at a rate so near
+    ///     the floor that their price overflows.
+    /// </summary>
+    private double YieldBelowMinusHundred(SimpleRealFunction1D priceLessTarget)
+    {
+        var above = MinSolvedYield;
+        for (var kept = PeriodValueKept(MinSolvedYield) / 2; kept >= LeastPeriodValueKept; kept /= 2)
+        {
+            var below = CompoundingPeriods * (kept - 1);
+            if (priceLessTarget.Value(below) >= 0)
+            {
+                var solver = new Brent();
+                solver.SetMaxEvaluations(1000);
+                return solver.Solve(priceLessTarget, .0000001, (below + above) / 2, below, above);
+            }
+
+            above = below;
+        }
+
+        throw new InvalidOperationException("no yield above the floor");
+    }
+
+    /// <summary>
+    ///     How many times a year the yield compounds. A simple or continuous rate has no floor of its
+    ///     own to run to, and an annual one's is -100%, so neither is searched below -100%.
+    /// </summary>
+    private int CompoundingPeriods =>
+        CashFlowStream.Compounding is CompoundingTypeEnum.Compounded or CompoundingTypeEnum.SimpleThenCompounded
+            ? Math.Max((int)CashFlowStream.Frequency, 1)
+            : 1;
+
+    /// <summary>The share of its value a dollar keeps over one compounding period at a yield.</summary>
+    private double PeriodValueKept(double yield) => 1 + yield / CompoundingPeriods;
+
+    /// <summary>The lowest yield searched, as a rate: a period that keeps a billionth of its value.</summary>
+    private double LowestSolvedYield =>
+        CompoundingPeriods > 1 ? CompoundingPeriods * (LeastPeriodValueKept - 1) : MinSolvedYield;
+
+    private const double LeastPeriodValueKept = 1e-9;
+
+    // The yields YieldFromPrice searches first, as rates: -100% to 10,000,000%. An interest-only class
     // on a large notional priced at a fraction of a point prints yields in the thousands of
     // percent; above 1,000% they were refused rather than solved. Below 1,000% (OrdinaryMaxYield)
     // the search is the one it always was; above it, it runs to MaxSolvedYield, past which a yield
@@ -190,11 +240,11 @@ public class Cashflow
         if (worthAtMax > price)
             return $"{quoted} yields more than {MaxSolvedYield * 100:N0}%, the highest yield the solver searches: " +
                    $"discounted at {MaxSolvedYield * 100:N0}% these cashflows are still worth {worthAtMax:N3}.";
-        var worthAtMin = priceLessTarget.Value(MinSolvedYield) + price;
+        var worthAtMin = priceLessTarget.Value(LowestSolvedYield) + price;
         if (worthAtMin < price)
-            return $"{quoted} yields less than {MinSolvedYield * 100:N0}%, the lowest yield the solver searches: " +
-                   $"discounted at {MinSolvedYield * 100:N0}% these cashflows are worth only {worthAtMin:N3}.";
-        return $"{quoted}: no yield between {MinSolvedYield * 100:N0}% and {MaxSolvedYield * 100:N0}% was solved.";
+            return $"{quoted} yields less than {LowestSolvedYield * 100:N0}%, the lowest yield the solver searches: " +
+                   $"discounted at {LowestSolvedYield * 100:N0}% these cashflows are worth only {worthAtMin:N3}.";
+        return $"{quoted}: no yield between {LowestSolvedYield * 100:N0}% and {MaxSolvedYield * 100:N0}% was solved.";
     }
 
     public double WeightedAverageLife()
