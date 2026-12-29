@@ -505,7 +505,8 @@ public static class UnifiedWaterfallBuilder
 
     /// <summary>The step types a group of <see cref="UnifiedWaterfallDto.Groups" /> may state.</summary>
     private static readonly string[] GroupStepTypes =
-        { "INTEREST", "PRINCIPAL", "WRITEDOWN", "ACCRUAL", "PREPAYMENT_PENALTY", AccretingPassThrough };
+        { "INTEREST", "PRINCIPAL", "WRITEDOWN", "ACCRUAL", "PREPAYMENT_PENALTY", "MODIFICATION_LOSS",
+            AccretingPassThrough };
 
     /// <summary>The step a group paid as an accreting pass-through states (graam-flows#208).</summary>
     public const string AccretingPassThrough = "ACCRETING_PASS_THROUGH";
@@ -599,7 +600,10 @@ public static class UnifiedWaterfallBuilder
         return groups.Count == 1 ? groups.Single() : SharedGroup;
     }
 
-    /// <summary>Every class a step names: its structures, its accrual class, its penalty shares.</summary>
+    /// <summary>
+    ///     Every class a step names: its structures, its accrual class, its penalty shares, its
+    ///     modification loss priorities and the class their notional bites are added to.
+    /// </summary>
     private static IEnumerable<string> StepClasses(WaterfallStepDto step)
     {
         var structures = new List<PayableStructureDto?> { step.Structure, step.Default, step.OnTriggerFail?.Structure };
@@ -617,6 +621,12 @@ public static class UnifiedWaterfallBuilder
                 yield return name;
         if (!string.IsNullOrWhiteSpace(step.IoClass))
             yield return step.IoClass!;
+        foreach (var rung in step.Rungs ?? new List<ModificationLossRungDto>())
+            foreach (var name in (rung.Tranches ?? new List<string>()).Append(rung.Tranche ?? ""))
+                if (!string.IsNullOrWhiteSpace(name))
+                    yield return name;
+        if (!string.IsNullOrWhiteSpace(step.WriteUpTranche))
+            yield return step.WriteUpTranche!;
     }
 
     /// <summary>
@@ -1514,6 +1524,26 @@ public static class UnifiedWaterfallBuilder
             var target = names.Count == 1
                 ? $"SINGLE('{names[0]}')"
                 : $"PRORATA('{string.Join("','", names)}')";
+
+            var shareBy = (rung.ShareBy ?? "").Trim().ToUpperInvariant();
+            if (shareBy.Length > 0 && shareBy != "NOTIONAL" && shareBy != "INTEREST_ACCRUAL")
+                throw new InvalidOperationException(
+                    $"MODIFICATION_LOSS rung {i + 1} is shared by '{rung.ShareBy}'; expected 'NOTIONAL' " +
+                    "(the Class Notional Amounts) or 'INTEREST_ACCRUAL' (the Interest Accrual Amounts).");
+
+            if (shareBy == "INTEREST_ACCRUAL")
+            {
+                if (effect != "INTEREST" || !string.IsNullOrWhiteSpace(rung.CapTranche))
+                    throw new InvalidOperationException(
+                        $"MODIFICATION_LOSS rung {i + 1} is shared by INTEREST_ACCRUAL, which is an INTEREST " +
+                        "priority capped at its classes' aggregate Interest Accrual Amount: it states no " +
+                        "'capTranche' and is not a NOTIONAL one.");
+                if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Count)
+                    throw new InvalidOperationException(
+                        $"MODIFICATION_LOSS rung {i + 1} names a class twice ({string.Join(", ", names)}).");
+                rungDsl.Add($"ML_INTEREST_BY_ACCRUAL({target}, {names.Count})");
+                continue;
+            }
 
             if (effect == "NOTIONAL")
             {

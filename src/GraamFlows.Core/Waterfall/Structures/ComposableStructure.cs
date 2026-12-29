@@ -74,6 +74,8 @@ public class ComposableStructure : BaseStructure
             : deal.ExecutionOrder.ToList();
 
         var dealTerminated = false;
+        // Groups redeemed by a call of their own while other groups run on (see CallEndsOnlyItsGroup).
+        var redeemed = new HashSet<string>(StringComparer.Ordinal);
         _cashLedger = deal.ReportCashLedger ? new CashLedger() : null;
         _interestDiversions = new List<InterestDiversionResult>();
         _unpaidAfterInterest = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
@@ -152,10 +154,18 @@ public class ComposableStructure : BaseStructure
                 .Select(s => (Subgroup: s, Group: g.Key)))
             .ToLookup(s => s.Subgroup, s => s.Group, StringComparer.Ordinal);
 
-        foreach (var period in periodCashflows.GroupBy(pc => pc.CashflowDate))
+        foreach (var dated in periodCashflows.GroupBy(pc => pc.CashflowDate))
         {
             if (dealTerminated)
                 break;
+
+            // A redeemed group's collateral has left the deal: no test, rate or class reads it again. A
+            // date only redeemed groups carry is passed over: another group's own dates may follow it.
+            var period = redeemed.Count == 0
+                ? dated
+                : dated.Where(pc => !redeemed.Contains(pc.GroupNum)).GroupBy(pc => pc.CashflowDate).SingleOrDefault();
+            if (period == null)
+                continue;
 
             foreach (var started in waiting.Where(w => w.Value.Start <= period.Key).Select(w => w.Key).ToList())
                 waiting.Remove(started);
@@ -476,7 +486,10 @@ public class ComposableStructure : BaseStructure
                         _cashLedger.Record("TERMINATION", adjPeriodCf.CashflowDate, payoff, payoff);
                     }
 
-                    dealTerminated = true;
+                    if (CallEndsOnlyItsGroup(deal, dynDeal, dynGroup, triggerValues))
+                        redeemed.Add(dynGroup.GroupNum);
+                    else
+                        dealTerminated = true;
                 }
 
                 PayPenaltiesAfterPayments(dynGroup, adjPeriodCf);
@@ -548,6 +561,32 @@ public class ComposableStructure : BaseStructure
         dealCashflows.InterestDiversions = _interestDiversions;
         dealCashflows.CashLedger = _cashLedger;
         return dealCashflows;
+    }
+
+    /// <summary>
+    ///     Whether the termination <paramref name="group" /> just took redeems its own classes only, and
+    ///     the other groups run on to theirs: STACR 2019-FTR3 redeems each Reference Pool's class on "the
+    ///     Payment Date in which the aggregate UPB of the Reference Obligations is less than or equal to
+    ///     10% of the Cut-off Date Balance of the Corresponding Reference Pool", and its four pools reach
+    ///     that months apart. So it does when every group states a call of that kind for itself and the
+    ///     groups share no class paid from collateral. "Of that kind" is the same trigger type, and all
+    ///     mandatory or all optional. A call stated for the deal (group "0"), or for one
+    ///     group of a deal whose others state none, ends the deal, as every call did before.
+    /// </summary>
+    private static bool CallEndsOnlyItsGroup(IDeal deal, DynamicDeal dynDeal, DynamicGroup group,
+        IEnumerable<TriggerValue> triggerValues)
+    {
+        if (dynDeal.DynamicGroups.Count < 2 || dynDeal.DynamicGroups.Any(g => g.HasCrossedGroups))
+            return false;
+
+        var fired = triggerValues.Where(tv => tv.TriggerResultType == TriggerValueType.Executer &&
+                                              tv.TriggerExecuter?.TriggerExecType == TriggerExecutionType.Terminate)
+            .Select(tv => tv.TriggerName).ToHashSet(StringComparer.Ordinal);
+        var calls = deal.DealTriggers.Where(t => fired.Contains(t.TriggerName) &&
+                                                 (t.GroupNum == group.GroupNum || TriggerExtensions.IsDealWide(t))).ToList();
+        return calls.Count > 0 && calls.All(call => call.GroupNum == group.GroupNum &&
+            dynDeal.DynamicGroups.All(g => deal.DealTriggers.Any(t =>
+                t.GroupNum == g.GroupNum && t.TriggerType == call.TriggerType && t.IsMandatory == call.IsMandatory)));
     }
 
     /// <summary>
@@ -3262,19 +3301,23 @@ public class ComposableStructure : BaseStructure
         double amount, IRateProvider rateProvider, IEnumerable<DynamicTranche> allTranches)
     {
         var leaves = rung.Target.Leafs().OfType<DynamicClass>().ToList();
-        var total = leaves.Sum(l => l.CurrentBalance(cfDate));
+        var weights = leaves.Select(l => rung.SharedByAccrual
+            ? Math.Max(l.ModificationInterestAccrual(cfDate, rateProvider, allTranches), 0)
+            : l.CurrentBalance(cfDate)).ToList();
+        var total = weights.Sum();
         if (total <= 0)
             return;
 
         // ACROSS classes, pro rata on Class Notional Amount — the document says so ("pro rata
-        // based on their Class Notional Amounts immediately prior to such Payment Date").
+        // based on their Class Notional Amounts immediately prior to such Payment Date"), unless
+        // the rung is one its document shares by Interest Accrual Amount.
         // WITHIN a class, the split is by Interest Accrual Amount, which is a different basis
         // and also the document's ("allocated to reduce the Interest Payment Amounts ... pro
         // rata, based on their Interest Accrual Amounts"). The two coincide only when the
         // tranches share a coupon, which is exactly what a MACR combination does not do.
-        foreach (var leaf in leaves)
-            leaf.BookModificationInterestLoss(cfDate, amount * leaf.CurrentBalance(cfDate) / total,
-                rateProvider, allTranches);
+        for (var i = 0; i < leaves.Count; i++)
+            leaves[i].BookModificationInterestLoss(cfDate, amount * weights[i] / total, rateProvider,
+                allTranches);
     }
 
     /// <summary>

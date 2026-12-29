@@ -267,6 +267,52 @@ public class ModificationLossTests
         m.Interest.Should().BeApproximately(0, 1, "M's whole 80,000 accrual was extinguished");
     }
 
+    private static TestDealBuilder SharedByAccrual(string rung) => new TestDealBuilder()
+        .WithTranche("A", 90_000_000, 5.0, subOrder: 0)
+        .WithTranche("M", 8_000_000, 12.0, subOrder: 1)
+        .WithTranche("MH", 2_000_000, 6.0, subOrder: 2)
+        .WithSequentialWaterfall("A", "M", "MH")
+        .WithExecutionOrder("MODIFICATION_LOSS", "INTEREST", "PRINCIPAL_SCHEDULED",
+            "PRINCIPAL_UNSCHEDULED", "PRINCIPAL_RECOVERY", "WRITEDOWN")
+        .WithPayRule("ModLossStruct", $"SET_MODLOSS_STRUCT({rung})");
+
+    [Fact]
+    public void AnInterestRungSharedByAccrual_HoldsTheAggregateAccrual()
+    {
+        // STACR 2017-HRP1: "to the Class B-2D and Class B-2H Reference Tranches, pro rata, based on
+        // the Interest Accrual Amounts ... until the amount allocated is equal to the aggregate of
+        // the Interest Accrual Amounts". M accrues 80,000 and MH 10,000: the rung holds 90,000, and
+        // extinguishes both. Capped on M and shared by notional it holds 100,000 (the test above).
+        var (_, cf) = SharedByAccrual("ML_INTEREST_BY_ACCRUAL(PRORATA('M','MH'), 2)")
+            .BuildAndRun(OnePeriod(modificationLoss: 500_000));
+
+        First(cf, "M").ModificationLoss.Should().BeApproximately(80_000, 1);
+        First(cf, "MH").ModificationLoss.Should().BeApproximately(10_000, 1);
+        First(cf, "M").Interest.Should().BeApproximately(0, 1);
+        First(cf, "MH").Interest.Should().BeApproximately(0, 1);
+    }
+
+    [Fact]
+    public void AnInterestRungSharedByAccrual_SplitsByAccrualNotByNotional()
+    {
+        // 45,000 is half the 90,000: each class gives up half its accrual. By notional it would be
+        // 36,000 and 9,000.
+        var (_, cf) = SharedByAccrual("ML_INTEREST_BY_ACCRUAL(PRORATA('M','MH'), 2)")
+            .BuildAndRun(OnePeriod(modificationLoss: 45_000));
+
+        First(cf, "M").ModificationLoss.Should().BeApproximately(40_000, 1);
+        First(cf, "MH").ModificationLoss.Should().BeApproximately(5_000, 1);
+    }
+
+    [Fact]
+    public void AnInterestRungSharedByAccrual_ThatOnlyHalfResolves_Throws()
+    {
+        var act = () => SharedByAccrual("ML_INTEREST_BY_ACCRUAL(PRORATA('M','MHX'), 2)")
+            .BuildAndRun(OnePeriod(modificationLoss: 45_000));
+
+        act.Should().Throw<Exception>().Which.ToString().Should().Contain("Modification Loss Priority");
+    }
+
     [Fact]
     public void WithoutAWriteUpClass_TheNotionalBiteIsAPureReduction()
     {

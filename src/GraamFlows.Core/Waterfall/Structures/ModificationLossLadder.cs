@@ -34,11 +34,13 @@ public enum ModificationLossEffect
 /// </summary>
 public class ModificationLossRung
 {
-    public ModificationLossRung(ModificationLossEffect effect, IPayable target, string capClass = null)
+    public ModificationLossRung(ModificationLossEffect effect, IPayable target, string capClass = null,
+        bool sharedByAccrual = false)
     {
         Effect = effect;
         Target = target;
         CapClass = capClass;
+        SharedByAccrual = sharedByAccrual;
     }
 
     public ModificationLossEffect Effect { get; }
@@ -67,6 +69,15 @@ public class ModificationLossRung
     ///     Null for a single-class rung, where the target IS the capped class.
     /// </summary>
     public string CapClass { get; }
+
+    /// <summary>
+    ///     An <see cref="ModificationLossEffect.Interest" /> rung shared by Interest Accrual Amount
+    ///     and capped at the classes' aggregate one, not shared by notional and capped on a member.
+    ///     STACR 2017-HRP1's interest priorities read "pro rata, based on the Interest Accrual
+    ///     Amounts ... until the amount allocated is equal to the aggregate of the Interest Accrual
+    ///     Amounts", over classes of different coupons and an interest-only one beside them.
+    /// </summary>
+    public bool SharedByAccrual { get; }
 }
 
 /// <summary>
