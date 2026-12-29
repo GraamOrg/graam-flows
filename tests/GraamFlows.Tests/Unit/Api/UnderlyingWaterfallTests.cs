@@ -954,6 +954,34 @@ public class UnderlyingWaterfallTests
     }
 
     [Fact]
+    public void A_held_deals_subgroup_named_as_the_holders_is_its_own()
+    {
+        // The child's collateral is its own Subgroup 2A, beside the parent's Subgroup 2A: BC's rate is the net WAC
+        // of the child's. Read from the parent's pool it would be another rate; found in both, a refusal.
+        WaterfallRequest OnSubgroup(string name) => MixedBySubgroup(r =>
+        {
+            foreach (var row in r.CollateralCashflows.Where(c => c.GroupNum == ChildRows))
+                row.Subgroup = name;
+            var child = r.Deal.UnifiedWaterfall!.Groups!.Single(g => g.GroupNum == "2").Underlying![0].Deal!;
+            var bk = child.Tranches.Single(t => t.TrancheName == "BK");
+            bk.CouponType = "Formula";
+            bk.FixedCoupon = null;
+            bk.CouponFormula = $"SUBGROUP_NET_WAC('{name}') / 2";
+        });
+
+        var shared = Ok(OnSubgroup("2A"));
+        var apart = Ok(OnSubgroup("9A"));
+
+        shared.TrancheCashflows.Should().BeEquivalentTo(apart.TrancheCashflows, o => o.WithStrictOrdering());
+        shared.UnderlyingDeals.Should().BeEquivalentTo(apart.UnderlyingDeals, o => o.WithStrictOrdering());
+        double NetWac(IEnumerable<PeriodCashflowDto> rows) => rows.First().NetInterest / rows.First().BeginBalance * 1200;
+        var childs = NetWac(ChildCollateral());
+        childs.Should().NotBeApproximately(NetWac(GroupOneCollateral()), 0.01);
+        shared.UnderlyingDeals!.Values.Single().TrancheCashflows["BK"].First().Coupon.Should()
+            .BeApproximately(childs / 2, 1e-6);
+    }
+
+    [Fact]
     public void A_subgroup_holding_beside_own_rows_stating_no_subgroup_is_refused()
     {
         Refusal(MixedBySubgroup(r =>
