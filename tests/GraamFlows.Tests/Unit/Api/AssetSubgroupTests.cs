@@ -102,10 +102,31 @@ public class AssetSubgroupTests
     }
 
     [Fact]
-    public void A_Subgroup_Under_Two_Groups_Is_Refused()
+    public void Two_Groups_Subgroups_Of_One_Name_Are_Each_Projected_On_Their_Own()
     {
-        Error(Loan("A", "1", "X", 50_000_000, 6.0), Loan("B", "2", "X", 30_000_000, 5.5))
-            .Should().Contain("subgroup X is stated under group 1 and group 2");
+        // GNMA 2025-007 has a Subgroup 2A and holds a class of GNMA 2021-073, whose own Subgroup 2A's loans
+        // are posted under "2021-073:1".
+        AssetDto[] one =
+        [
+            Loan("P2A", "2", "2A", 30_000_000, 5.5), Loan("P2B", "2", "2B", 20_000_000, 7.0)
+        ];
+        AssetDto[] held =
+        [
+            Loan("H2A", "2021-073:1", "2A", 11_000_000, 3.0), Loan("H2B", "2021-073:1", "2B", 9_000_000, 3.5)
+        ];
+
+        var together = Rows([one[0], held[0], one[1], held[1]]);
+
+        together.Select(r => (r.GroupNum, r.Subgroup)).Distinct().Should().BeEquivalentTo(new[]
+        {
+            ("2", "2A"), ("2", "2B"), ("2021-073:1", "2A"), ("2021-073:1", "2B")
+        });
+        // Each group's rows are what it is projected to alone: neither takes in the other's loans. (Period is
+        // the row's number in the response, so it counts the other group's rows too.)
+        together.Where(r => r.GroupNum == "2").Should()
+            .BeEquivalentTo(Rows(one), o => o.WithStrictOrdering().Excluding(r => r.Period));
+        together.Where(r => r.GroupNum == "2021-073:1").Should()
+            .BeEquivalentTo(Rows(held), o => o.WithStrictOrdering().Excluding(r => r.Period));
     }
 
     [Fact]

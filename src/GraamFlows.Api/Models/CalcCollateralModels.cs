@@ -120,8 +120,9 @@ public class AssetDto
     ///     The subgroup of <see cref="GroupNum" /> the asset is in, when the group's principal is
     ///     allocated by subgroup (<c>SUBGROUP_SPLIT</c>). Each subgroup is projected on its own, and
     ///     its rows come back as rows of <see cref="GroupNum" /> stating the subgroup, the shape the
-    ///     waterfall reads (<see cref="PeriodCashflowDto.Subgroup" />). A subgroup belongs to one
-    ///     group and is not itself a group number of the request.
+    ///     waterfall reads (<see cref="PeriodCashflowDto.Subgroup" />). It is one of its own group's:
+    ///     two groups may each have a "2A" (a deal's, and that of a deal it holds). It is not itself a
+    ///     group number of the request.
     /// </summary>
     public string? Subgroup { get; set; }
 

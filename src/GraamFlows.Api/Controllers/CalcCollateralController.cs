@@ -57,8 +57,8 @@ public class CalcCollateralController : ControllerBase
             return BadRequest(new { error = marketRates.Error });
         }
 
-        // Subgroups (a SUBGROUP_SPLIT group's collateral): each is projected under its own key and
-        // its rows are returned as its group's, stating the subgroup.
+        // Subgroups (a SUBGROUP_SPLIT group's collateral): each is projected under a key of its own
+        // (SubgroupKey) and its rows are returned as its group's, stating the subgroup.
         var (subgroupOf, subgroupError) = Subgroups(request.Assets);
         if (subgroupError != null)
         {
@@ -427,9 +427,9 @@ public class CalcCollateralController : ControllerBase
             ServiceFeeAmount = dto.ServiceFeeAmount,
             LoanCount = dto.LoanCount,
             DebtService = dto.DebtService,
-            // A subgroup's asset is projected under the subgroup, so each subgroup has rows of its
-            // own; ConvertToResponse returns them as the group's (see Subgroups).
-            GroupNum = string.IsNullOrEmpty(dto.Subgroup) ? dto.GroupNum : dto.Subgroup,
+            // A subgroup's asset is projected under its group and subgroup together, so each subgroup
+            // has rows of its own; ConvertToResponse returns them as the group's (see Subgroups).
+            GroupNum = string.IsNullOrEmpty(dto.Subgroup) ? dto.GroupNum : SubgroupKey(dto.GroupNum, dto.Subgroup),
             AccrualBasis = AccrualBasisParser.Parse(dto.DayCount),
             PaymentFrequency = dto.PaymentFrequency ?? 12,
             NextPaymentDate = dto.NextPaymentDate,
@@ -511,14 +511,23 @@ public class CalcCollateralController : ControllerBase
     }
 
     /// <summary>
-    ///     <c>{subgroup: its group}</c> of the request's assets, or why the subgroups cannot be read: a
-    ///     subgroup stated under two groups, one that is also a group number of the request (its rows
-    ///     could not be told from that group's), or one on a reverse mortgage participation (projected
-    ///     by its own model, which does not read subgroups).
+    ///     What a subgroup's assets are projected under: its group and its name, so a deal's subgroup "2A" and
+    ///     the "2A" of a deal it holds, posted under a group of its own, are two projections. Joined by a
+    ///     separator no group is numbered with, so it is never a group's own number.
     /// </summary>
-    internal static (Dictionary<string, string> SubgroupOf, string? Error) Subgroups(IReadOnlyList<AssetDto> assets)
+    private static string SubgroupKey(string group, string subgroup) => $"{group}\u001f{subgroup}";
+
+    /// <summary>
+    ///     <c>{what it is projected under: (its group, the subgroup)}</c> of the request's assets
+    ///     (<see cref="SubgroupKey" />), or why the subgroups cannot be read: one that is also a group number
+    ///     of the request (a reader could not tell its rows from that group's), or one on a reverse mortgage
+    ///     participation (projected by its own model, which does not read subgroups). Two groups may each
+    ///     have a subgroup of one name (graam-flows#280).
+    /// </summary>
+    internal static (Dictionary<string, (string Group, string Subgroup)> SubgroupOf, string? Error) Subgroups(
+        IReadOnlyList<AssetDto> assets)
     {
-        var subgroupOf = new Dictionary<string, string>(StringComparer.Ordinal);
+        var subgroupOf = new Dictionary<string, (string Group, string Subgroup)>(StringComparer.Ordinal);
         var groups = assets.Select(a => a.GroupNum).ToHashSet(StringComparer.Ordinal);
         foreach (var a in assets.Where(a => !string.IsNullOrEmpty(a.Subgroup)))
         {
@@ -528,17 +537,15 @@ public class CalcCollateralController : ControllerBase
             if (groups.Contains(a.Subgroup!))
                 return (subgroupOf, $"Asset {name}: subgroup {a.Subgroup} is also a group number of the request; " +
                                     "a subgroup must be named apart from every group.");
-            if (subgroupOf.TryGetValue(a.Subgroup!, out var group) && group != a.GroupNum)
-                return (subgroupOf, $"Asset {name}: subgroup {a.Subgroup} is stated under group {group} and " +
-                                    $"group {a.GroupNum}; a subgroup belongs to one group.");
-            subgroupOf[a.Subgroup!] = a.GroupNum;
+            subgroupOf[SubgroupKey(a.GroupNum, a.Subgroup!)] = (a.GroupNum, a.Subgroup!);
         }
 
         return (subgroupOf, null);
     }
 
     private static CalcCollateralResponse ConvertToResponse(
-        CollateralCashflows cashflows, IList<IAsset> assets, IReadOnlyDictionary<string, string> subgroupOf)
+        CollateralCashflows cashflows, IList<IAsset> assets,
+        IReadOnlyDictionary<string, (string Group, string Subgroup)> subgroupOf)
     {
         var periodCashflows = cashflows.PeriodCashflows;
         var response = new CalcCollateralResponse
@@ -549,9 +556,8 @@ public class CalcCollateralController : ControllerBase
         response.Cashflows = CollateralCashflowMapper.ToDtos(periodCashflows);
         foreach (var row in response.Cashflows)
         {
-            if (!subgroupOf.TryGetValue(row.GroupNum, out var group)) continue;
-            row.Subgroup = row.GroupNum;
-            row.GroupNum = group;
+            if (!subgroupOf.TryGetValue(row.GroupNum, out var of)) continue;
+            (row.GroupNum, row.Subgroup) = of;
         }
 
         // Calculate summary
