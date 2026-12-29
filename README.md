@@ -443,7 +443,7 @@ Principal structures can switch based on trigger pass/fail state:
 }
 ```
 
-Rules are evaluated in order; the first match wins. A rule with no `when` is the unconditional fallback. Triggers are formulas over the deal's state (delinquency, cumulative loss including modification write-downs, credit support, OC and dates); a termination trigger ends the deal, and can pay interest for the month of redemption. When every collateral group states a termination trigger of the same type for itself and the groups share no class, each one ends its own group and the others run on.
+Rules are evaluated in order; the first match wins. A rule with no `when` is the unconditional fallback. Triggers are formulas over the deal's state (delinquency, cumulative loss including modification write-downs, credit support, OC and dates); a termination trigger ends the deal, and can pay interest for the month of redemption. In a `ComposableStructure` deal, when every collateral group states a termination trigger of the same type for itself (all mandatory or all optional) and the groups share no class, each one ends its own group and the others run on; otherwise the first to fire ends the deal.
 
 An `ACCRUAL` step takes `rules` too, in place of its `structure`, for an accrual amount whose order depends on a trigger. Every rule but the last states a `when`; the last states none and is paid when no other matches. State conditions that cannot be met together.
 

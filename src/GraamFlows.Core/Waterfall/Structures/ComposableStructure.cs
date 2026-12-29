@@ -159,12 +159,13 @@ public class ComposableStructure : BaseStructure
             if (dealTerminated)
                 break;
 
-            // A redeemed group's collateral has left the deal: no test, rate or class reads it again.
+            // A redeemed group's collateral has left the deal: no test, rate or class reads it again. A
+            // date only redeemed groups carry is passed over: another group's own dates may follow it.
             var period = redeemed.Count == 0
                 ? dated
                 : dated.Where(pc => !redeemed.Contains(pc.GroupNum)).GroupBy(pc => pc.CashflowDate).SingleOrDefault();
             if (period == null)
-                break;
+                continue;
 
             foreach (var started in waiting.Where(w => w.Value.Start <= period.Key).Select(w => w.Key).ToList())
                 waiting.Remove(started);
@@ -568,7 +569,8 @@ public class ComposableStructure : BaseStructure
     ///     Payment Date in which the aggregate UPB of the Reference Obligations is less than or equal to
     ///     10% of the Cut-off Date Balance of the Corresponding Reference Pool", and its four pools reach
     ///     that months apart. So it does when every group states a call of that kind for itself and the
-    ///     groups share no class paid from collateral. A call stated for the deal (group "0"), or for one
+    ///     groups share no class paid from collateral. "Of that kind" is the same trigger type, and all
+    ///     mandatory or all optional. A call stated for the deal (group "0"), or for one
     ///     group of a deal whose others state none, ends the deal, as every call did before.
     /// </summary>
     private static bool CallEndsOnlyItsGroup(IDeal deal, DynamicDeal dynDeal, DynamicGroup group,

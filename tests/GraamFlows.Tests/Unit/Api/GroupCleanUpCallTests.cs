@@ -37,11 +37,11 @@ public class GroupCleanUpCallTests
         GroupNum = type == "Exchanged" ? "0" : name[1..]
     };
 
-    private static IEnumerable<PeriodCashflowDto> Collateral(string g, double monthly) =>
+    private static IEnumerable<PeriodCashflowDto> Collateral(string g, double monthly, DateTime? first = null) =>
         Enumerable.Range(0, 24).Select(i => (i, Open: Math.Max(0, Pool - i * monthly)))
             .Where(x => x.Open > 0).Select(x => new PeriodCashflowDto
             {
-                Period = x.i + 1, CashflowDate = First.AddMonths(x.i), GroupNum = g, BeginBalance = x.Open,
+                Period = x.i + 1, CashflowDate = (first ?? First).AddMonths(x.i), GroupNum = g, BeginBalance = x.Open,
                 Balance = Math.Max(0, x.Open - monthly), UnscheduledPrincipal = Math.Min(monthly, x.Open),
                 Interest = x.Open * 0.005, NetInterest = x.Open * 0.005, Wac = 6
             });
@@ -53,9 +53,11 @@ public class GroupCleanUpCallTests
         IsMandatory = true, GroupNum = g
     };
 
-    private static WaterfallResponse Run(params TriggerDto[] triggers)
+    private static WaterfallResponse Run(params TriggerDto[] triggers) => Run(null, triggers);
+
+    private static WaterfallResponse Run(Action<WaterfallRequest>? edit, params TriggerDto[] triggers)
     {
-        var result = new WaterfallController(NullLogger<WaterfallController>.Instance).Execute(new WaterfallRequest
+        var request = new WaterfallRequest
         {
             ProjectionDate = Closing, SettleDate = Closing,
             CollateralCashflows = Collateral("1", 100_000).Concat(Collateral("2", 50_000)).ToList(),
@@ -86,7 +88,9 @@ public class GroupCleanUpCallTests
                     Groups = new List<GroupWaterfallDto> { new() { GroupNum = "2", Steps = Steps("A2") } }
                 }
             }
-        });
+        };
+        edit?.Invoke(request);
+        var result = new WaterfallController(NullLogger<WaterfallController>.Instance).Execute(request);
         if (result.Result is BadRequestObjectResult bad)
             throw new Xunit.Sdk.XunitException(bad.Value?.ToString());
         return (WaterfallResponse)((OkObjectResult)result.Result!).Value!;
@@ -118,6 +122,62 @@ public class GroupCleanUpCallTests
 
         Principal(run, "AX").Should().BeApproximately(2 * Pool, 0.01);
         Last(run, "AX").Should().Be(First.AddMonths(17));
+    }
+
+    [Theory]
+    [InlineData(-10)]
+    [InlineData(3)]
+    public void A_date_only_the_redeemed_group_carries_does_not_end_the_other(int days)
+    {
+        var run = Run(r => r.CollateralCashflows =
+            Collateral("1", 100_000).Concat(Collateral("2", 50_000, First.AddDays(days))).ToList(), Call("1"), Call("2"));
+
+        Principal(run, "A1").Should().BeApproximately(Pool, 0.01);
+        Principal(run, "A2").Should().BeApproximately(Pool, 0.01, "group 2's collateral runs on after group 1's call");
+    }
+
+    [Fact]
+    public void A_group_that_starts_after_the_others_call_is_still_paid()
+    {
+        var late = First.AddMonths(12);
+        var run = Run(r =>
+        {
+            r.CollateralCashflows = Collateral("1", 100_000).Concat(Collateral("2", 50_000, late)).ToList();
+            r.Deal.GroupFirstPayDates = new Dictionary<string, DateTime> { ["1"] = First, ["2"] = late };
+            r.Deal.Tranches.RemoveAll(t => t.TrancheName == "AX");
+            r.Deal.ExchangeShares = null;
+            var a2 = r.Deal.Tranches.Single(t => t.TrancheName == "A2");
+            (a2.FirstPayDate, a2.FirstSettleDate) = (late, late.AddMonths(-1));
+        }, Call("1"), Call("2"));
+
+        Last(run, "A1").Should().Be(First.AddMonths(8));
+        Principal(run, "A2").Should().BeApproximately(Pool, 0.01);
+    }
+
+    [Fact]
+    public void Groups_that_share_a_class_end_together_on_the_first_call()
+    {
+        var run = Run(r =>
+        {
+            var shared = Class("RS", 1000);
+            shared.GroupNum = "0";
+            r.Deal.Tranches.Add(shared);
+            var waterfall = r.Deal.UnifiedWaterfall!;
+            waterfall.Steps![0].Structure!.Tranches!.Add("RS");
+            waterfall.Groups![0].Steps![0].Structure!.Tranches!.Add("RS");
+            waterfall.Groups[0].SharesClasses = true;
+        }, Call("1"), Call("2"));
+
+        run.TrancheCashflows["A2"].Max(f => f.CashflowDate).Should().Be(First.AddMonths(8));
+    }
+
+    [Fact]
+    public void A_mandatory_call_and_an_optional_one_are_not_of_one_kind()
+    {
+        var optional = Call("2");
+        optional.IsMandatory = false;
+
+        Run(Call("1"), optional).TrancheCashflows["A2"].Max(f => f.CashflowDate).Should().Be(First.AddMonths(8));
     }
 
     [Theory]
