@@ -385,7 +385,7 @@ The unified waterfall is a steps-based format where each step defines how a spec
 | `ACCRUAL` | Turns the accrual (Z) classes' coupon into balance and pays it as principal to the classes it is directed to |
 | `PREPAYMENT_PENALTY` | Pays the collateral's prepayment penalties to the classes named, by share, as interest |
 | `SUPPLEMENTAL_REDUCTION` | Credit-support-capped subordinate reduction (CRT) |
-| `MODIFICATION_LOSS` | A modification-loss priority that interleaves interest reductions with the write-down (CRT) |
+| `MODIFICATION_LOSS` | A modification-loss priority that interleaves interest reductions with the write-down (CRT). An interest rung shares by class balance, or by accrued interest with `"shareBy": "INTEREST_ACCRUAL"` |
 | `WRITEDOWN` | Loss allocation (reverse seniority); `size: "periodLoss"` (default) or `"overPool"` |
 | `WRITEUP` | Writes earlier write-downs back up to the pool |
 | `RESERVE_DEPOSIT` | Reserve account deposits |
@@ -443,7 +443,7 @@ Principal structures can switch based on trigger pass/fail state:
 }
 ```
 
-Rules are evaluated in order; the first match wins. A rule with no `when` is the unconditional fallback. Triggers are formulas over the deal's state (delinquency, cumulative loss including modification write-downs, credit support, OC and dates); a termination trigger ends the deal, and can pay interest for the month of redemption.
+Rules are evaluated in order; the first match wins. A rule with no `when` is the unconditional fallback. Triggers are formulas over the deal's state (delinquency, cumulative loss including modification write-downs, credit support, OC and dates); a termination trigger ends the deal, and can pay interest for the month of redemption. When every collateral group states a termination trigger of the same type for itself and the groups share no class, each one ends its own group and the others run on.
 
 An `ACCRUAL` step takes `rules` too, in place of its `structure`, for an accrual amount whose order depends on a trigger. Every rule but the last states a `when`; the last states none and is paid when no other matches. State conditions that cannot be met together.
 
@@ -490,7 +490,7 @@ A deal whose classes are each paid only from their own group's collateral (an ag
 }
 ```
 
-A class is in the group whose steps name it, and is paid only from the collateral rows carrying that `groupNum`; a net-WAC class bears its own group's rate. Each group states `INTEREST`, `PRINCIPAL` (scheduled) and `WRITEDOWN`, and may state `ACCRUAL` and `PREPAYMENT_PENALTY`; the `executionOrder` is one for every group. An exchange (MX) class is in its components' group; one exchanged for classes of more than one group, or for a shared class, is shared itself and is settled once a period, after every group has paid, from its components wherever they are. Its groups' own net WAC stands.
+A class is in the group whose steps name it, and is paid only from the collateral rows carrying that `groupNum`; a net-WAC class bears its own group's rate. Each group states `INTEREST`, `PRINCIPAL` (scheduled) and `WRITEDOWN`, and may state `ACCRUAL`, `PREPAYMENT_PENALTY` and `MODIFICATION_LOSS`; the `executionOrder` is one for every group. An exchange (MX) class is in its components' group; one exchanged for classes of more than one group, or for a shared class, is shared itself and is settled once a period, after every group has paid, from its components wherever they are. Its groups' own net WAC stands.
 
 Two fields on a group cover a group that is not paid solely from its own collateral (a CMBS asset group, whose loan's principal pays its own class first and then the pooled cascade):
 
