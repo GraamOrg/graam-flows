@@ -63,9 +63,11 @@ public static class AssumptionValidation
 
     /// <summary>
     /// A PSA speed is not a share of a balance: 300 PSA is an ordinary assumption. The cap is a
-    /// generous units-mistake guard, not a modelling limit.
+    /// generous units-mistake guard, not a modelling limit: agency supplements print yields and
+    /// average lives of short classes at up to 7,500 PSA, where the ramp reaches 100% CPR in a
+    /// loan's seventh month and stays there (<see cref="PsaRamp.Cpr" />).
     /// </summary>
-    private const double PsaMax = 5000.0;
+    private const double PsaMax = 10000.0;
 
     /// <summary>How many problems to spell out before summarizing the rest.</summary>
     private const int MaxReportedErrors = 6;
@@ -407,7 +409,7 @@ public static class AssumptionValidation
             "With prepaymentType \"CPY\", cpr is an annual CPR between 0 and 100 (6 means 6%), applied to each " +
             "asset from the month its call protection ends.",
         PrepaymentConvention.Psa =>
-            "With prepaymentType \"PSA\", cpr is a PSA speed between 0 and 5000: PSA is a speed, 100 = the " +
+            "With prepaymentType \"PSA\", cpr is a PSA speed between 0 and 10000: PSA is a speed, 100 = the " +
             "standard ramp to 6% CPR at month 30 (300 means 300 PSA).",
         _ =>
             "CPR is an annual percentage between 0 and 100 (6 means 6% CPR).",
