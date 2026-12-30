@@ -2,7 +2,7 @@
   <img src="graam-logo.png" alt="Graam — Structured Credit for the Agentic Era" width="150">
 </p>
 
-graam-flows is the open execution layer behind [Graam](https://graam.ai).
+graam-flows is the source-available cashflow engine behind [Graam](https://graam.ai) and the [Deal Model Library](https://github.com/GraamOrg/deal-model-library), a public library of more than 8,000 deal models that run on it.
 
 It provides a deterministic, auditable engine for running structured credit deals — from collateral projections through waterfall execution to bond analytics.
 
@@ -20,6 +20,12 @@ graam-flows provides a single, executable representation of a deal that can be:
 - reused without re-building
 
 This is a step toward making structured credit programmable.
+
+## Deals to run on it
+
+The [Deal Model Library](https://github.com/GraamOrg/deal-model-library) holds cashflow models of public deals: agency CMOs and credit risk transfer, conduit CMBS, auto loans and leases, and student loans. Each model comes with its tie-out, a row-by-row comparison of this engine's output with the numbers the deal's offering document prints.
+
+It is the quickest way to see the engine run a real deal. The library's README shows how to fetch one deal, start the engine, [rebuild its tie-out](https://github.com/GraamOrg/deal-model-library#check-a-tie-out-yourself) and [print its cashflows](https://github.com/GraamOrg/deal-model-library#run-a-deal-and-print-its-cashflows).
 
 ## Relationship to Graam
 
@@ -107,6 +113,8 @@ A waterfall request's formulas are compiled and run as C# inside the API process
 | `CORS_ALLOWED_ORIGINS` | Comma-separated origins a browser may call the API from. If unset, only the `Development` environment allows every origin. |
 
 ### Docker
+
+Published images are on Docker Hub as [`rusted26/graam-flows`](https://hub.docker.com/r/rusted26/graam-flows/tags), one tag per build. To run one instead of building, skip the `docker build` below and put `rusted26/graam-flows:<tag>` in place of `graam-flows` at the end of the `docker run` line.
 
 Inside a container the API must listen on `0.0.0.0` to be reachable through a published port, so give it a token:
 
@@ -626,4 +634,4 @@ docs/                      Reference for the cash ledger and the excess-spread l
 
 ## License
 
-Business Source License 1.1 — converts to Apache 2.0 on April 3, 2029. See [LICENSE](LICENSE).
+[Business Source License 1.1](LICENSE). You may use the engine at no charge, including inside your own firm. You may not sell access to it as a service that runs structured credit cashflow projections, waterfalls or bond analytics for others. It converts to Apache 2.0 on April 3, 2029. For other arrangements write to licensing@graam.ai.
