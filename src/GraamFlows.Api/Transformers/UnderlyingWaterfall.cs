@@ -642,7 +642,7 @@ public static class UnderlyingWaterfall
     ///     penalties the class was paid as interest), begin and end balance, and prepayment penalties,
     ///     summed over the group's holdings. An interest-only
     ///     class is held for its interest on a notional: its rows carry the notional as the balance and
-    ///     no principal. A period is a month of the child's collateral; the rate is the period's interest
+    ///     no principal. Held beside a principal class it adds its interest and no balance. A period is a month of the child's collateral; the rate is the period's interest
     ///     over its begin balance.
     ///     <para>
     ///         For a group paid as an accreting pass-through (<paramref name="accretes" />) each row also states the
@@ -688,11 +688,9 @@ public static class UnderlyingWaterfall
             holdings.Add((p, h, io, byMonth));
         }
 
-        if (holdings.Any(x => x.Io) && holdings.Any(x => !x.Io))
-            throw new InvalidOperationException(
-                $"Deal {dealName}: group {groupNum} holds both interest-only and principal classes of its underlying deals. " +
-                "A group's collateral balance is either the principal classes' balance or the interest-only classes' notional; " +
-                "holding both is not modelled yet.");
+        // Both kinds held (a trust's principal class and an interest-only class of it): the group's balance is the
+        // principal classes', and the interest-only ones add their interest to it and no balance.
+        var both = holdings.Any(x => x.Io) && holdings.Any(x => !x.Io);
 
         var dates = plans.SelectMany(p => p.Run.Months).Distinct().OrderBy(d => d).ToList();
         if (dates.GroupBy(d => (d.Year, d.Month)).Any(g => g.Count() > 1))
@@ -711,8 +709,12 @@ public static class UnderlyingWaterfall
                 if (!byMonth.TryGetValue(month, out var c))
                     continue;
                 var f = h.Fraction;
-                row.BeginBalance += f * c.BeginBalance;
-                row.Balance += f * c.Balance;
+                if (!io || !both)
+                {
+                    row.BeginBalance += f * c.BeginBalance;
+                    row.Balance += f * c.Balance;
+                }
+
                 // A class's penalty share is paid it as interest and reported apart (PayPrepaymentPenaltyStep):
                 // the group collects it once, as its penalty, never as interest that would set its net WAC.
                 row.Interest += f * (c.Interest - c.PrepaymentPenalty);
@@ -726,6 +728,11 @@ public static class UnderlyingWaterfall
                 }
             }
 
+            if (both && row.BeginBalance < 0.01 && row.Interest + row.PrepaymentPenalty > 0.01)
+                throw new InvalidOperationException(
+                    $"Deal {dealName}: group {groupNum}'s interest-only classes are paid {row.Interest + row.PrepaymentPenalty:N2} in " +
+                    $"{date:yyyy-MM}, after its principal classes have retired. A group is paid while it has a balance: " +
+                    "an interest-only class that outlives them is not modelled yet.");
             row.NetInterest = row.Interest;
             row.Wac = row.NetWac = row.BeginBalance > 0 ? row.Interest * 1200.0 / row.BeginBalance : 0;
             rows.Add(row);
@@ -741,7 +748,7 @@ public static class UnderlyingWaterfall
                 $"Deal {dealName}: group {groupNum}'s underlying classes pay nothing over the child's collateral.");
         for (var i = 0; i < rows.Count; i++)
             rows[i].Period = i + 1;
-        return (rows, holdings.Any(x => x.Io));
+        return (rows, holdings.All(x => x.Io));
     }
 
     private static PeriodCashflowDto Copy(PeriodCashflowDto r) =>
