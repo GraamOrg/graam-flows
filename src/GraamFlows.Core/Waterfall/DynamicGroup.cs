@@ -184,6 +184,9 @@ public class DynamicGroup : IDealVariableProvider, IPayablesHost
     /// <summary>What the group's FIXED amounts have paid on the payment date being run.</summary>
     public FixedAmountLedger FixedAmounts { get; } = new();
 
+    /// <summary>What is left of each of the group's Segments.</summary>
+    public SegmentLedger Segments { get; } = new();
+
     public IPayable? ScheduledPayable { get; set; }
     public IPayable? PrepayPayable { get; set; }
     public IPayable? RecoveryPayable { get; set; }

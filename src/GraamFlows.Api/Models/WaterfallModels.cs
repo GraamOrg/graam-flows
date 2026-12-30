@@ -1076,6 +1076,15 @@ public class PayableStructureDto
     ///     (<c>{"12A": 75.0, "12B": 75.0}</c>).
     /// </summary>
     public List<Dictionary<string, double>>? SubgroupShares { get; set; }
+
+    /// <summary>
+    ///     A SEGMENT's name ("Segment 1"): a part of some classes' principal that the order pays by name, down
+    ///     from <see cref="SegmentBalance" />, and passes on by the one structure in <see cref="Children" />.
+    /// </summary>
+    public string? Segment { get; set; }
+
+    /// <summary>The segment's principal balance on the projection date, in dollars.</summary>
+    public double? SegmentBalance { get; set; }
 }
 
 // ============== Unified Waterfall Models ==============

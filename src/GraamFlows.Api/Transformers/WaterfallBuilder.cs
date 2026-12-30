@@ -174,6 +174,8 @@ public static class WaterfallBuilder
                 return BuildSplitDsl(structure);
             case "SUBGROUP_SPLIT":
                 return BuildSubgroupSplitDsl(structure);
+            case "SEGMENT":
+                return BuildSegmentDsl(structure);
             case "FORCE_PAYDOWN":
                 return BuildForcePaydownDsl(structure);
             case "PAC":
@@ -254,6 +256,22 @@ public static class WaterfallBuilder
         var text = string.Join("|", shares.Select(s => string.Join(";",
             s.Select(kv => $"{kv.Key}={kv.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}"))));
         return $"SUBGROUP_SPLIT('{text}', {string.Join(", ", legs.Select(BuildStructureDsl))})";
+    }
+
+    /// <summary>
+    ///     SEGMENT: a part of some classes' principal paid by name, its payments allocated by its one child,
+    ///     ``SEGMENT('1', 6000000, structure)``.
+    /// </summary>
+    private static string BuildSegmentDsl(PayableStructureDto structure)
+    {
+        if (string.IsNullOrWhiteSpace(structure.Segment) || structure.SegmentBalance is not { } balance)
+            throw new InvalidOperationException("A SEGMENT states its name (segment) and its balance (segmentBalance).");
+        if (structure.Children is not { Count: 1 } children)
+            throw new InvalidOperationException(
+                $"Segment {structure.Segment} states {structure.Children?.Count ?? 0} children; state the one " +
+                "structure its payments are allocated by.");
+        var text = balance.ToString("0.0#########", System.Globalization.CultureInfo.InvariantCulture);
+        return $"SEGMENT({Q(structure.Segment)}, {text}, {BuildStructureDsl(children[0])})";
     }
 
     private static string BuildSingleDsl(PayableStructureDto structure)

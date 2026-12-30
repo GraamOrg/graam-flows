@@ -616,6 +616,22 @@ namespace GraamFlows.RulesEngine
             }
         }
 
+        /// <summary>
+        ///     A Segment paid down from its own balance, its payments allocated to <paramref name="payable" />:
+        ///     <see cref="SegmentStructure" />.
+        /// </summary>
+        protected SegmentStructure SEGMENT(string name, double balance, IPayable payable)
+        {
+            try
+            {
+                return new SegmentStructure(DynamicGroup.Segments, name, balance, payable);
+            }
+            catch (ArgumentException e)
+            {
+                throw new DealModelingException(DynamicGroup.Deal.DealName, e.Message);
+            }
+        }
+
         protected PlannedAmortizationStructure PAC(string balSchedVar, IPayable senior, IPayable support)
         {
             return new PlannedAmortizationStructure(DynamicGroup, balSchedVar, senior, support);

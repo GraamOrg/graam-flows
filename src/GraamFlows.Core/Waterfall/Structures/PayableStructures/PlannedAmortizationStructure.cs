@@ -105,13 +105,16 @@ public class PlannedAmortizationStructure : BasePayable
         payRuleExec.Invoke();
         var pacbal = DealVars.GetVariable(BalSchedVar, cfDate);
         var senBal = Senior.CurrentBalance(cfDate);
+        // The schedule is of the classes' balances, each once. What the senior can take is not that where it
+        // holds a leg at a balance: a class held in one step and paid the rest in a later one has room in both.
+        var scheduled = Senior.Leafs().Sum(leaf => leaf.CurrentBalance(cfDate));
 
         var seniorPrin = prin;
         var supportPrin = 0.0;
 
-        if (senBal - prin < pacbal)
+        if (scheduled - prin < pacbal)
         {
-            seniorPrin = senBal - pacbal;
+            seniorPrin = scheduled - pacbal;
             if (seniorPrin < 0)
                 seniorPrin = 0;
             supportPrin = prin - seniorPrin;
