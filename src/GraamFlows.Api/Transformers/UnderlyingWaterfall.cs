@@ -728,9 +728,10 @@ public static class UnderlyingWaterfall
                 }
             }
 
-            if (both && row.BeginBalance < 0.01 && row.Interest + row.PrepaymentPenalty > 0.01)
+            // Its penalties go on to be collected: they are paid as they come, on no balance.
+            if (both && row.BeginBalance < 0.01 && row.Interest > 0.01)
                 throw new InvalidOperationException(
-                    $"Deal {dealName}: group {groupNum}'s interest-only classes are paid {row.Interest + row.PrepaymentPenalty:N2} in " +
+                    $"Deal {dealName}: group {groupNum}'s interest-only classes are paid {row.Interest:N2} in " +
                     $"{date:yyyy-MM}, after its principal classes have retired. A group is paid while it has a balance: " +
                     "an interest-only class that outlives them is not modelled yet.");
             row.NetInterest = row.Interest;

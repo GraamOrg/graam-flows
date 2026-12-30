@@ -1398,6 +1398,29 @@ public class UnderlyingWaterfallTests
     }
 
     [Fact]
+    public void Penalties_an_interest_only_class_collects_after_the_principal_class_beside_it_retires_are_paid_on()
+    {
+        // Ginnie Mae 2013-174: 2013-153's IB is paid 100% of the trust's penalties, those on its last class
+        // among them, after the classes IB is a notional of, and AJ held beside it, have retired.
+        var request = Penalized();
+        foreach (var c in request.CollateralCashflows.Where(c => c.GroupNum == ChildRows && c.Period > 24))
+            c.PrepaymentPenalty = 400;
+        G2(request).Holdings[0].Class = "AC";
+        G2(request).Holdings.Add(new HoldingDto { Class = "IO", Fraction = 0.1 });
+        G2(request).Deal!.Tranches.Single(t => t.TrancheName == "IO").FixedCoupon = 0;
+        request.Deal.UnifiedWaterfall!.Groups!.Single(g => g.GroupNum == "2").Steps!.Add(new WaterfallStepDto
+            { Type = "PREPAYMENT_PENALTY", Shares = new() { new() { Tranche = "VK", Pct = 100 } } });
+        var response = Ok(request);
+        var held = response.UnderlyingCashflows!.Single(u => u.GroupNum == "2").GroupCollateral;
+        var io = response.UnderlyingDeals!["SYNTH_CHILD"].TrancheCashflows["IO"];
+
+        held.Where(r => r.BeginBalance < 0.01).Sum(r => r.PrepaymentPenalty).Should().BeGreaterThan(1, "the fixture has some");
+        held.Sum(r => r.PrepaymentPenalty).Should().BeApproximately(0.1 * io.Sum(c => c.PrepaymentPenalty), Tol);
+        response.TrancheCashflows["VK"].Sum(c => c.PrepaymentPenalty)
+            .Should().BeApproximately(held.Sum(r => r.PrepaymentPenalty), Tol, "each is paid to the parent's class");
+    }
+
+    [Fact]
     public void A_child_whose_loans_are_not_in_the_collateral_is_refused()
     {
         Refusal(Request(r => r.CollateralCashflows = GroupOneCollateral())).Should().Contain("has no collateral rows");
