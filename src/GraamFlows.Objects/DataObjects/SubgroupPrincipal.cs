@@ -25,6 +25,9 @@ public class SubgroupPrincipal
     /// </summary>
     public double NetInterest { get; set; }
 
+    /// <summary>The prepayment penalties the subgroup's collateral collected in the period.</summary>
+    public double PrepaymentPenalty { get; set; }
+
     /// <summary>
     ///     The subgroup is interest-only classes held (a mixed group's Underlying Certificates that are IOs): its
     ///     begin balance is their notional and <see cref="Unscheduled" /> is the notional's fall, never principal
@@ -37,7 +40,7 @@ public class SubgroupPrincipal
         return new SubgroupPrincipal
         {
             Scheduled = Scheduled, Unscheduled = Unscheduled, Recovery = Recovery, BeginBalance = BeginBalance,
-            Loss = Loss, NetInterest = NetInterest, Notional = Notional
+            Loss = Loss, NetInterest = NetInterest, PrepaymentPenalty = PrepaymentPenalty, Notional = Notional
         };
     }
 
@@ -53,6 +56,7 @@ public class SubgroupPrincipal
         Recovery += other.Recovery;
         Loss += other.Loss;
         NetInterest += other.NetInterest;
+        PrepaymentPenalty += other.PrepaymentPenalty;
         Notional |= other.Notional;
         if (sameDate)
             BeginBalance += other.BeginBalance;

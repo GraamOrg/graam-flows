@@ -416,6 +416,66 @@ public class PrepaymentPenaltyRatioShareTests
         Refusal(request).Should().Contain("classes that are all retired"); // C is paid 15 more dates
     }
 
+    [Fact]
+    public void A_ratio_of_principal_reads_what_the_date_pays_the_classes()
+    {
+        // Ginnie Mae 2020-091's Group 2: 13.5% by the principal allocated to AJ and to B, to their strips, and the
+        // rest to two classes at fixed shares. A is a million larger here, so the 19th payment is part A's, part B's.
+        var request = Request(RatioOf("A", new[] { "A" }, "principal", 40), RatioOf("IO", new[] { "B", "C" }, "principal", 40),
+            Fixed("C", 60));
+        request.Deal.Tranches[0].OriginalBalance += 1_000_000;
+        request.Deal.Tranches[1].OriginalBalance -= 1_000_000;
+        double Paid(int i) => i < 18 ? 1 : i == 18 ? 1_000_000 / (Pool / Periods) : 0;
+        Check(Ok(request), i => Split(i, ("A", 0.4 * Paid(i)), ("C", 0.6)));
+    }
+
+    /// <summary>The request with its collateral in two subgroups: 1A is a quarter of it and 1B the rest.</summary>
+    private static WaterfallRequest BySubgroup(params PrepaymentPenaltyShareDto[] shares)
+    {
+        var request = Request(shares);
+        request.CollateralCashflows = new[] { ("1A", 0.25), ("1B", 0.75) }.SelectMany(s => Collateral("1").Select(r =>
+        {
+            r.Subgroup = s.Item1;
+            r.BeginBalance *= s.Item2;
+            r.Balance *= s.Item2;
+            r.ScheduledPrincipal *= s.Item2;
+            r.UnscheduledPrincipal *= s.Item2;
+            r.Interest *= s.Item2;
+            r.NetInterest *= s.Item2;
+            r.PrepaymentPenalty *= s.Item2;
+            return r;
+        })).ToList();
+        return request;
+    }
+
+    private static PrepaymentPenaltyShareDto Of(string subgroup, PrepaymentPenaltyShareDto share)
+    {
+        share.Subgroup = subgroup;
+        return share;
+    }
+
+    [Fact]
+    public void Each_subgroups_penalties_are_paid_by_its_own_shares()
+    {
+        // Ginnie Mae 2026-011: "in respect of Subgroup 1A to Class AI and in respect of Subgroup 1B to Class BI".
+        Check(Ok(BySubgroup(Of("1A", Fixed("C", 100)), Of("1B", Fixed("IO", 100)))), i => Split(i, ("C", 0.25)));
+        // One class in both, and a subgroup's own ratio and remainder.
+        Check(Ok(BySubgroup(Of("1A", Fixed("IO", 100)), Of("1B", Ratio("B", 60, "before")), Of("1B", Rest()))),
+            i => Split(i, ("B", 0.75 * 0.6 * Fraction("B", i))));
+    }
+
+    [Fact]
+    public void A_misstated_subgroup_of_the_penalties_is_refused()
+    {
+        Refusal(BySubgroup(Of("1A", Fixed("C", 100)), Fixed("IO", 100)))
+            .Should().Contain("State the subgroup of every share, or of none");
+        Refusal(BySubgroup(Of("1A", Fixed("C", 100)))).Should().Contain("State the shares of every subgroup");
+        Refusal(BySubgroup(Of("1A", Fixed("C", 100)), Of("1Z", Fixed("IO", 100))))
+            .Should().Contain("group 1's collateral states no such subgroup");
+        Refusal(BySubgroup(Of("1A", Fixed("C", 60)), Of("1B", Fixed("IO", 100)))).Should().Contain("total 60%");
+        Refusal(Request(Of("1A", Fixed("IO", 100)))).Should().Contain("states no such subgroup");
+    }
+
     /// <summary>A and its MX classes: AH at a lower coupon, and AI, the interest-only strip of the rest.</summary>
     private static WaterfallRequest Exchanged(string? ah, string? ai, params PrepaymentPenaltyShareDto[] shares)
     {

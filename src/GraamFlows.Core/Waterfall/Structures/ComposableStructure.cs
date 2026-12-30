@@ -1031,10 +1031,42 @@ public class ComposableStructure : BaseStructure
         var penalty = periodCf.PrepaymentPenalty;
         if (penalty == 0 || dynGroup.PrepaymentPenaltyAllocation is not { } allocation)
             return;
-        foreach (var (target, pct) in allocation.Split(periodCf.CashflowDate, _penaltyOpening))
+        if (allocation.BySubgroup is not { } bySubgroup)
+        {
+            PayPenalty(allocation, penalty, periodCf.CashflowDate);
+            return;
+        }
+
+        var deal = dynGroup.Deal.DealName;
+        var unknown = bySubgroup.Keys.FirstOrDefault(s => periodCf.StatedSubgroups?.Contains(s) != true);
+        if (unknown != null)
+            throw new DealModelingException(deal,
+                $"A prepayment penalty share is of subgroup {unknown}'s penalties, and group {dynGroup.GroupNum}'s " +
+                "collateral states no such subgroup.");
+        var paid = 0.0;
+        foreach (var (subgroup, part) in bySubgroup)
+        {
+            var collected = periodCf.Subgroups?.GetValueOrDefault(subgroup)?.PrepaymentPenalty ?? 0.0;
+            if (collected == 0)
+                continue;
+            PayPenalty(part, collected, periodCf.CashflowDate);
+            paid += collected;
+        }
+
+        if (Math.Abs(penalty - paid) > 0.005)
+            throw new DealModelingException(deal,
+                $"Group {dynGroup.GroupNum}'s collateral collects {penalty:N2} of prepayment penalties on " +
+                $"{periodCf.CashflowDate:yyyy-MM-dd} and the subgroups the shares name collect {paid:N2} of them. State " +
+                "the shares of every subgroup whose collateral pays penalties.");
+    }
+
+    /// <summary>Pays <paramref name="penalty" /> dollars of penalties by one allocation's shares.</summary>
+    private void PayPenalty(PrepaymentPenaltyAllocation allocation, double penalty, DateTime cashflowDate)
+    {
+        foreach (var (target, pct) in allocation.Split(cashflowDate, _penaltyOpening))
         {
             var amount = penalty * pct / 100.0;
-            var cf = target.DynamicTranches[0].GetCashflow(periodCf.CashflowDate);
+            var cf = target.DynamicTranches[0].GetCashflow(cashflowDate);
             cf.Interest += amount;
             cf.PrepaymentPenalty += amount;
         }

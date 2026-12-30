@@ -876,7 +876,7 @@ public class WaterfallController : ControllerBase
                         ? new SubgroupPrincipal
                         {
                             BeginBalance = dto.BeginBalance, Unscheduled = Math.Max(0, dto.BeginBalance - dto.Balance),
-                            NetInterest = netInterest, Notional = true
+                            NetInterest = netInterest, PrepaymentPenalty = dto.PrepaymentPenalty, Notional = true
                         }
                         : new SubgroupPrincipal
                         {
@@ -885,7 +885,8 @@ public class WaterfallController : ControllerBase
                             Recovery = dto.RecoveryPrincipal,
                             BeginBalance = dto.BeginBalance,
                             Loss = dto.CollateralLoss,
-                            NetInterest = netInterest
+                            NetInterest = netInterest,
+                            PrepaymentPenalty = dto.PrepaymentPenalty
                         }
                 };
             periodCashflows.Add(cf);
