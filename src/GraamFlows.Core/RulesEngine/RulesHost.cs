@@ -1034,10 +1034,11 @@ namespace GraamFlows.RulesEngine
                     $"The prepayment penalty share of '{className}' multiplies its balance ratio by " +
                     $"{multiplierPct}%; state a percent more than 0.");
             var after = string.Equals(balances, "after", StringComparison.OrdinalIgnoreCase);
-            if (!after && !string.Equals(balances, "before", StringComparison.OrdinalIgnoreCase))
+            var principal = string.Equals(balances, "principal", StringComparison.OrdinalIgnoreCase);
+            if (!after && !principal && !string.Equals(balances, "before", StringComparison.OrdinalIgnoreCase))
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
                     $"The prepayment penalty share of '{className}' takes its ratio on balances '{balances}'. " +
-                    "State \"before\" or \"after\" the date's payments.");
+                    "State \"before\" or \"after\" the date's payments, or \"principal\" for the principal it pays.");
             if (of.Distinct(StringComparer.Ordinal).Count() != of.Length ||
                 numerator.Distinct(StringComparer.Ordinal).Count() != numerator.Length)
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
@@ -1069,6 +1070,7 @@ namespace GraamFlows.RulesEngine
             {
                 Ratio = new PrepaymentPenaltyRatio(
                     numerator.Select(n => classes[Array.IndexOf(of, n)]).ToList(), classes, after)
+                    { OfPrincipalPaid = principal }
             };
         }
 
@@ -1091,6 +1093,10 @@ namespace GraamFlows.RulesEngine
             return share.Through(throughPeriod);
         }
 
+        // A share of one subgroup's penalties, not the group's.
+        protected PrepaymentPenaltyShare PENALTY_IN_SUBGROUP(PrepaymentPenaltyShare share, string subgroup) =>
+            share.InSubgroup(subgroup);
+
         private DynamicClass PenaltyClass(string className)
         {
             var dc = DynamicGroup.ClassByName(className) ?? throw new DealModelingException(
@@ -1109,6 +1115,18 @@ namespace GraamFlows.RulesEngine
             if (shares == null || shares.Length == 0)
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
                     "SET_PENALTY_STRUCT states no share. Name the classes the prepayment penalties are paid to.");
+            if (shares.Any(s => s.Subgroup == null) && shares.FirstOrDefault(s => s.Subgroup != null) is { } one)
+                throw new DealModelingException(DynamicGroup.Deal.DealName,
+                    $"The prepayment penalty share of '{one.Target.Tranche.TrancheName}' is of subgroup {one.Subgroup}'s " +
+                    "penalties and another is of the whole group's. State the subgroup of every share, or of none.");
+            foreach (var part in shares.GroupBy(s => s.Subgroup))
+                ValidatePenaltyShares(part.ToList());
+            DynamicGroup.PrepaymentPenaltyAllocation = new PrepaymentPenaltyAllocation(shares.ToList());
+        }
+
+        // The shares of one body of penalties, the group's or a subgroup's: each class once, all of it paid.
+        private void ValidatePenaltyShares(IReadOnlyList<PrepaymentPenaltyShare> shares)
+        {
             var duplicate = shares.GroupBy(s => s.Target).FirstOrDefault(g => g.Count() > 1);
             if (duplicate != null)
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
@@ -1138,7 +1156,6 @@ namespace GraamFlows.RulesEngine
                 throw new DealModelingException(DynamicGroup.Deal.DealName,
                     $"The prepayment penalty shares total {total}%, not 100%. A document pays all the " +
                     "penalties it collects; state where each part goes.");
-            DynamicGroup.PrepaymentPenaltyAllocation = new PrepaymentPenaltyAllocation(shares.ToList());
         }
 
         protected void SET_MODLOSS_WRITEUP(string className)

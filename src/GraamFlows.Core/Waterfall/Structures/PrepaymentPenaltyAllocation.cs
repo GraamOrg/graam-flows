@@ -17,7 +17,17 @@ namespace GraamFlows.Waterfall.Structures;
 ///     True: balances after everything the date pays, a redemption included. False: as the date opened.
 /// </param>
 public record PrepaymentPenaltyRatio(IReadOnlyList<DynamicClass> Of, IReadOnlyList<DynamicClass> Classes,
-    bool AfterPayments);
+    bool AfterPayments)
+{
+    /// <summary>
+    ///     The ratio is of the principal the date pays the classes, not of their balances ("the numerator of which
+    ///     is the Group 2 Principal Distribution Amount allocated to Class AJ for the related Distribution Date").
+    /// </summary>
+    public bool OfPrincipalPaid { get; init; }
+
+    /// <summary>What the ratio reads is known only once the date's payments are made.</summary>
+    public bool ReadAfterPayments => AfterPayments || OfPrincipalPaid;
+}
 
 /// <summary>One class's share of the collateral's prepayment penalties.</summary>
 public class PrepaymentPenaltyShare
@@ -41,8 +51,17 @@ public class PrepaymentPenaltyShare
     /// <summary>Takes whatever the other shares leave ("any remaining Prepayment Penalties to Class IO").</summary>
     public bool Remaining { get; init; }
 
+    /// <summary>
+    ///     The subgroup whose penalties the share is of ("collected and passed through to the Trust in respect of
+    ///     Subgroup 1A to Class AI"). Null: the group's.
+    /// </summary>
+    public string? Subgroup { get; init; }
+
     public PrepaymentPenaltyShare Through(int period) => new(Target, Pct)
-        { Ratio = Ratio, Remaining = Remaining, ThroughPeriod = period };
+        { Ratio = Ratio, Remaining = Remaining, ThroughPeriod = period, Subgroup = Subgroup };
+
+    public PrepaymentPenaltyShare InSubgroup(string subgroup) => new(Target, Pct)
+        { Ratio = Ratio, Remaining = Remaining, ThroughPeriod = ThroughPeriod, Subgroup = subgroup };
 }
 
 /// <summary>
@@ -74,7 +93,19 @@ public class PrepaymentPenaltyAllocation
     public PrepaymentPenaltyAllocation(IList<PrepaymentPenaltyShare> shares)
     {
         Shares = shares;
+        BySubgroup = shares.All(s => s.Subgroup == null)
+            ? null
+            : shares.GroupBy(s => s.Subgroup!)
+                .ToDictionary(g => g.Key, g => new PrepaymentPenaltyAllocation(g.Select(s =>
+                    new PrepaymentPenaltyShare(s.Target, s.Pct)
+                        { Ratio = s.Ratio, Remaining = s.Remaining, ThroughPeriod = s.ThroughPeriod }).ToList()));
     }
+
+    /// <summary>
+    ///     Each subgroup's own allocation of the penalties its collateral collects, by subgroup; null when the
+    ///     shares are of the whole group's.
+    /// </summary>
+    public IReadOnlyDictionary<string, PrepaymentPenaltyAllocation>? BySubgroup { get; }
 
     public IList<PrepaymentPenaltyShare> Shares { get; }
 
@@ -82,7 +113,7 @@ public class PrepaymentPenaltyAllocation
     ///     A share reads balances after the date's payments, so the penalties are paid once every step,
     ///     and any redemption, has run. They are cash of their own: paying them last changes no other amount.
     /// </summary>
-    public bool PaidAfterPayments => Shares.Any(s => s.Ratio is { AfterPayments: true });
+    public bool PaidAfterPayments => Shares.Any(s => s.Ratio is { ReadAfterPayments: true });
 
     /// <summary>
     ///     The balances the shares read as the date opened, or null when none does: those of the ratios
@@ -91,7 +122,7 @@ public class PrepaymentPenaltyAllocation
     /// </summary>
     public IReadOnlyDictionary<DynamicClass, double>? OpeningBalances(DateTime cashflowDate)
     {
-        var classes = Shares.Where(s => s.Ratio is { AfterPayments: false }).SelectMany(s => s.Ratio!.Classes)
+        var classes = Shares.Where(s => s.Ratio is { ReadAfterPayments: false }).SelectMany(s => s.Ratio!.Classes)
             .Concat(Shares.Where(EndsAtRetirement).Select(s => s.Target)).Distinct().ToList();
         return classes.Count == 0 ? null : classes.ToDictionary(c => c, c => c.BeginBalanceAt(cashflowDate));
     }
@@ -107,17 +138,31 @@ public class PrepaymentPenaltyAllocation
         share.Target.DynamicGroup.HasOwnPrincipal(share.Target);
 
     /// <summary>
-    ///     Whether the shares are, between them, one denominator's every class once over it, at 100% and on
-    ///     balances before payments: they total 100% on every date any of those classes is outstanding.
+    ///     Whether the shares total 100% on every date any class of their ratios is outstanding (or, of a ratio of
+    ///     principal, is paid): the ratios of one percent over one denominator are, between them, its every class
+    ///     once, so together they are that percent, and those percents and the fixed shares total 100. Balances
+    ///     after payments never do: on the date the last class retires they are all zero.
     /// </summary>
     public static bool RatiosCoverAll(IReadOnlyCollection<PrepaymentPenaltyShare> shares)
     {
-        if (shares.Any(s => s.Ratio is not { AfterPayments: false } || s.Pct != 100 || s.ThroughPeriod != null))
+        if (shares.All(s => s.Ratio == null) ||
+            shares.Any(s => s.Ratio is { AfterPayments: true } || s.Remaining || s.ThroughPeriod != null))
             return false;
-        var denominator = shares.First().Ratio!.Classes.ToHashSet();
-        var numerators = shares.SelectMany(s => s.Ratio!.Of).ToList();
-        return shares.All(s => denominator.SetEquals(s.Ratio!.Classes)) &&
-               numerators.Count == denominator.Count && denominator.SetEquals(numerators);
+        var total = shares.Where(s => s.Ratio == null).Sum(s => s.Pct);
+        var ratios = shares.Where(s => s.Ratio != null).ToList();
+        while (ratios.Count > 0)
+        {
+            var (first, denominator) = (ratios[0], ratios[0].Ratio!.Classes.ToHashSet());
+            var part = ratios.Where(s => s.Pct == first.Pct && s.Ratio!.OfPrincipalPaid == first.Ratio!.OfPrincipalPaid &&
+                                         denominator.SetEquals(s.Ratio.Classes)).ToList();
+            var numerators = part.SelectMany(s => s.Ratio!.Of).ToList();
+            if (numerators.Count != denominator.Count || !denominator.SetEquals(numerators))
+                return false;
+            total += first.Pct;
+            ratios = ratios.Except(part).ToList();
+        }
+
+        return Math.Abs(total - 100.0) <= TotalTolerancePct;
     }
 
     /// <summary>
@@ -137,8 +182,8 @@ public class PrepaymentPenaltyAllocation
             var total = ratios.Sum(s => s.Pct);
             if (Math.Abs(total - 100.0) > RatioTolerancePct)
                 throw new DealModelingException(Shares[0].Target.DynamicGroup.Deal.DealName,
-                    $"The prepayment penalties collected on {cashflowDate:yyyy-MM-dd} are allocated by the balances of " +
-                    $"classes that are all retired, and no class takes the remainder: {total}% of them would be paid.");
+                    $"The prepayment penalties collected on {cashflowDate:yyyy-MM-dd} are allocated by classes " +
+                    $"that are all retired or, of a ratio of principal, all paid none, and no class takes the remainder: {total}% of them would be paid.");
             return ratios.Where(s => s.Pct > 0);
         }
 
@@ -170,7 +215,10 @@ public class PrepaymentPenaltyAllocation
 
         if (share.Ratio is not { } ratio)
             return EndsAtRetirement(share) && openingBalances![share.Target] < Retired ? 0 : share.Pct;
-        double Balance(DynamicClass c) => ratio.AfterPayments ? c.Balance : openingBalances![c];
+        double Balance(DynamicClass c) => ratio.OfPrincipalPaid
+            ? c.DynamicTranches.Select(t => t.GetCashflow(cashflowDate))
+                .Sum(cf => cf.ScheduledPrincipal + cf.UnscheduledPrincipal)
+            : ratio.AfterPayments ? c.Balance : openingBalances![c];
         var own = ratio.Of.Sum(c => Math.Max(Balance(c), 0));
         // Its classes are among the denominator's, so a balance of their own is never over zero.
         return own < Retired ? 0 : share.Pct * own / ratio.Classes.Sum(c => Math.Max(Balance(c), 0));

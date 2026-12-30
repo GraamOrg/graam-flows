@@ -178,6 +178,48 @@ public class StatedFormulaCouponExchangeTests
             cf["T"].Skip(1).Sum(c => c.Interest).Should().Be(0, "T's stated rate is 0% after the first period");
     }
 
+    [Fact]
+    public void A_class_of_a_stated_coupon_is_split_off_a_component_whose_rate_is_computed_on_another_class()
+    {
+        // IO is a strip on A at A's own rate less 4.5%, and C, stated at 7%, is A and half of
+        // IO. Before, IO's rate was computed among C's own tranches, where
+        // there is no A, and the request failed.
+        var request = At(3.0,
+            (new TrancheDto
+            {
+                TrancheName = "C", ClassReference = "C", OriginalBalance = ABalance, TrancheType = "Exchanged",
+                CashflowType = "PI", CouponType = "Fixed", FixedCoupon = 7.0, SubordinationOrder = 10,
+                FirstPayDate = FirstPayDate, PayFrequency = 12, PayDay = FirstPayDate.Day
+            },
+            new ExchangeShareDto
+            {
+                ExchangeTranche = "C",
+                Shares = new List<ExShareDto>
+                {
+                    new() { TrancheName = "A", ShareAmount = ABalance },
+                    new() { TrancheName = "IO", ShareAmount = ABalance / 2 }
+                }
+            }));
+        request.Deal.Tranches.Add(new TrancheDto
+        {
+            TrancheName = "IO", OriginalBalance = ABalance, TrancheType = "Offered", CashflowType = "IO",
+            CouponType = "Formula", CouponFormula = "MAX(0, WAC('A') - 4.5)",
+            NotionalReference = "A", SubordinationOrder = 2, FirstPayDate = FirstPayDate, PayFrequency = 12,
+            PayDay = FirstPayDate.Day
+        });
+        request.Deal.UnifiedWaterfall.Steps[0].Structure = Seq("A", "B", "IO");
+        const double rate = 1.5;
+
+        var cf = Ok(request);
+        cf["IO"][0].Interest.Should().BeApproximately(ABalance * rate / 1200, 0.01);
+        for (var i = 0; i < cf["A"].Count; i++)
+        {
+            // What A and half of IO were paid, at C's 7% over the 6% and half of IO's rate they carry.
+            var received = cf["A"][i].Interest + cf["IO"][i].Interest / 2;
+            cf["C"][i].Interest.Should().BeApproximately(received * 7.0 / (6.0 + rate / 2), 0.01, $"period {i + 1}");
+        }
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(false)]

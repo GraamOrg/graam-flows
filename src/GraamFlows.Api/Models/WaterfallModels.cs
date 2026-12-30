@@ -1697,6 +1697,13 @@ public class PrepaymentPenaltyShareDto
     ///     between them, each class of one denominator once: those always total 100%.
     /// </summary>
     public bool Remaining { get; set; }
+
+    /// <summary>
+    ///     The subgroup of the group's collateral whose penalties the share is of ("in respect of Subgroup 1A to
+    ///     Class AI and in respect of Subgroup 1B to Class BI"). Stated on every share of the step or on none:
+    ///     each subgroup's shares pay out all its penalties. Absent: the whole group's.
+    /// </summary>
+    public string? Subgroup { get; set; }
 }
 
 /// <summary>
@@ -1719,8 +1726,9 @@ public class PrepaymentPenaltyRatioDto
     public List<string>? Of { get; set; }
 
     /// <summary>
-    ///     "before" or "after": whether the balances are taken before or after the date's payments.
-    ///     Documents differ, so it is required.
+    ///     "before" or "after": whether the balances are taken before or after the date's payments. "principal":
+    ///     not balances but the principal the date pays the classes ("the numerator of which is the Group 2
+    ///     Principal Distribution Amount allocated to Class AJ"). Documents differ, so it is required.
     /// </summary>
     public string? Balances { get; set; }
 }

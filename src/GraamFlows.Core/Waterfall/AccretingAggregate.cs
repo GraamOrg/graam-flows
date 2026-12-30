@@ -1,4 +1,5 @@
 using GraamFlows.Objects.DataObjects;
+using GraamFlows.Objects.TypeEnum;
 using GraamFlows.Objects.Util;
 using GraamFlows.Util;
 using GraamFlows.Waterfall.MarketTranche;
@@ -29,7 +30,12 @@ namespace GraamFlows.Waterfall;
 ///     A class can take a stated share of a component, from nothing to all of it ("50% of the Class DI Deferred
 ///     Interest Amount"): that share of every one of the component's amounts, its balance and Deferred Interest
 ///     Amount with them. The share is of the original balance and does not change, since nothing is exchanged.
-///     Anything else is refused by name: more of a component than there is, or a component no accreting step pays.
+///     <para>A principal-bearing sum can also take a principal-bearing class no accreting step pays (graam-flows#279):
+///     a re-REMIC exchanges an accrual class backed by another trust's accrual class together with an accrual class of
+///     its own pools. Its interest and principal are added as the others' are; an ordinary accrual class books its
+///     accretion as principal below zero against its full interest, so it needs nothing apart.</para>
+///     Anything else is refused by name: more of a component than there is, an interest-only class no accreting step
+///     pays, or an ordinary class beside an accreting pass-through's interest-only class.
 /// </summary>
 public static class AccretingAggregate
 {
@@ -80,11 +86,13 @@ public static class AccretingAggregate
         if (kindsOf.All(k => k == null))
             return false;
 
-        var others = components.Where((_, i) => kindsOf[i] == null).Select(c => c.Tranche.Tranche.TrancheName).ToList();
-        if (others.Count > 0)
+        var others = components.Where((_, i) => kindsOf[i] == null).Select(c => c.Tranche.Tranche).ToList();
+        if (others.Count > 0 && (kindsOf.Any(k => k == Kind.InterestOnly) ||
+                                 others.Any(t => t.CashflowTypeEnum == CashflowType.InterestOnly)))
             throw new DealModelingException(deal.DealName,
-                $"Class {name} is made of classes an accreting pass-through pays and of {string.Join(", ", others)}, " +
-                "which none pays: only a sum of accreting classes is modelled.");
+                $"Class {name} is made of classes an accreting pass-through pays and of " +
+                $"{string.Join(", ", others.Select(t => t.TrancheName))}, which none pays: such a sum is modelled only " +
+                "of principal-bearing classes.");
         var over = components.Where(c => !(c.Proportion > 0 && c.Proportion <= 1 + 1e-9)).ToList();
         if (over.Count > 0)
             throw new DealModelingException(deal.DealName,

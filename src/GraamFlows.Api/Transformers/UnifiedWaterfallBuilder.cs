@@ -1400,7 +1400,9 @@ public static class UnifiedWaterfallBuilder
             if (string.IsNullOrWhiteSpace(share.Tranche))
                 throw new InvalidOperationException($"PREPAYMENT_PENALTY share {i + 1} names no tranche.");
             var dsl = PenaltyShareDsl(share, $"PREPAYMENT_PENALTY share {i + 1} ('{share.Tranche}')");
-            shareDsl.Add(share.ThroughPeriod is { } last ? $"PENALTY_THROUGH({dsl}, {last})" : dsl);
+            if (share.ThroughPeriod is { } last)
+                dsl = $"PENALTY_THROUGH({dsl}, {last})";
+            shareDsl.Add(string.IsNullOrWhiteSpace(share.Subgroup) ? dsl : $"PENALTY_IN_SUBGROUP({dsl}, '{share.Subgroup}')");
         }
 
         return new PayRuleDto
@@ -1447,10 +1449,11 @@ public static class UnifiedWaterfallBuilder
                 $"{label} states a ratio with multiplierPct {ratio.MultiplierPct?.ToString() ?? "unstated"}. State the " +
                 "percent the balance ratio is multiplied by, more than 0 (100 for the ratio itself).");
         var balances = ratio.Balances?.Trim().ToLowerInvariant();
-        if (balances is not ("before" or "after"))
+        if (balances is not ("before" or "after" or "principal"))
             throw new InvalidOperationException(
                 $"{label} states a ratio on balances '{ratio.Balances}'. State \"before\" or \"after\": whether the " +
-                "ratio's balances are taken before or after the date's payments. Neither is assumed.");
+                "ratio's balances are taken before or after the date's payments; or \"principal\", for a ratio of the " +
+                "principal the date pays the classes. None is assumed.");
         if (ratio.Classes is not { Count: > 0 } classes || classes.Any(string.IsNullOrWhiteSpace))
             throw new InvalidOperationException(
                 $"{label} states a ratio with no classes, or an unnamed one. Name every class whose balance is in " +

@@ -978,6 +978,17 @@ public abstract class BaseStructure : IWaterfall
         tranche.CouponTypeEnum == CouponType.Floating ||
         (tranche.CouponTypeEnum == CouponType.Formula && tranche.StatedCoupon);
 
+    /// <summary>
+    ///     The tranches a coupon computed off other classes is computed on: its own group's, as when the
+    ///     class was paid its interest. A class whose Formula names another (<c>WAC('A')</c>), exchanged for
+    ///     one that states its coupon, was looked up among the exchange class's own tranches and not found.
+    ///     Any other coupon reads none.
+    /// </summary>
+    private static IEnumerable<DynamicTranche> OnItsGroup(DynamicTranche tranche) =>
+        tranche.Tranche.CouponTypeEnum == CouponType.Formula
+            ? tranche.DynamicGroup.DynamicClasses.SelectMany(dc => dc.DynamicTranches)
+            : tranche.DynamicTranches;
+
     private static bool SplitExchangeInterestByStatedCoupon(DynamicClass exchClass,
         IReadOnlyList<(DynamicTranche Tranche, double Proportion)> components, DateTime cashflowDate,
         IRateProvider rateProvider, double receivedInterest, double receivedPenalty = 0)
@@ -1008,7 +1019,7 @@ public abstract class BaseStructure : IWaterfall
         var allZero = true;
         foreach (var dynTran in tranches)
         {
-            var coupon = dynTran.Coupon(rateProvider, cashflowDate, tranches);
+            var coupon = dynTran.Coupon(rateProvider, cashflowDate, OnItsGroup(dynTran));
             var computed = Stated(dynTran.Tranche);
             allComputed &= computed;
             if (double.IsNaN(coupon) || double.IsInfinity(coupon))
@@ -1053,7 +1064,7 @@ public abstract class BaseStructure : IWaterfall
             var pcf = c.Tranche.GetCashflow(cashflowDate);
             if (pcf == null) continue;
             parentWeight += c.Tranche.TrancheBalance(pcf) *
-                            c.Tranche.Coupon(rateProvider, cashflowDate, tranches) * c.Proportion;
+                            c.Tranche.Coupon(rateProvider, cashflowDate, OnItsGroup(c.Tranche)) * c.Proportion;
         }
 
         if (Math.Abs(parentWeight) < 1e-9 || ownWeight <= 0)

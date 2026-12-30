@@ -269,4 +269,92 @@ public class AccretingAggregateTests
         Refusal(Request(("MA", "None", new[] { Whole("A1"), Whole("I1") })))
             .Should().Contain("Class MA opens").And.Contain("not the 1,000.00 its components hold");
     }
+
+    private static readonly string[] OrdinaryOrder =
+        { "INTEREST", "PRINCIPAL_SCHEDULED", "PRINCIPAL_UNSCHEDULED", "PRINCIPAL_RECOVERY", "ACCRUAL", "WRITEDOWN" };
+
+    private static PayableStructureDto Seq(params string[] tranches) => new() { Type = "SEQ", Tranches = tranches.ToList() };
+
+    /// <summary>The three groups and a fourth of ordinary pools: B, then the accrual class ZB, whose accretion
+    /// pays B first. <paramref name="name" /> is exchanged for whole <paramref name="of" />.</summary>
+    private static WaterfallRequest WithAnOrdinaryGroup(string name, params string[] of)
+    {
+        var request = Request();
+        var deal = request.Deal;
+        TrancheDto Ordinary(string n, double face, double coupon, string cashflowType = "PI")
+        {
+            var t = Class(n, face, "Fixed", coupon);
+            t.CashflowType = cashflowType;
+            return t;
+        }
+
+        deal.Tranches.AddRange(new[] { Ordinary("B", 300, 6), Ordinary("ZB", 200, 6), Ordinary("IB", 500, 0.6, "IO") });
+        deal.UnifiedWaterfall!.ExecutionOrder = OrdinaryOrder.ToList();
+        deal.UnifiedWaterfall.Groups!.Add(new GroupWaterfallDto
+        {
+            GroupNum = "4",
+            Steps = new List<WaterfallStepDto>
+            {
+                new() { Type = "INTEREST", Structure = Seq("B", "ZB", "IB") },
+                new() { Type = "PRINCIPAL", Source = "scheduled", Default = Seq("B", "ZB") },
+                new() { Type = "PRINCIPAL", Source = "unscheduled", Default = Seq("B", "ZB") },
+                new() { Type = "PRINCIPAL", Source = "recovery", Default = Seq("B", "ZB") },
+                new() { Type = "ACCRUAL", Tranche = "ZB", Structure = Seq("B", "ZB") },
+                new() { Type = "WRITEDOWN", Structure = Seq("ZB", "B") },
+            },
+        });
+        var balance = 500.0;
+        for (var m = 0; m < CashPct.Length; m++)
+        {
+            var paid = m == CashPct.Length - 1 ? balance : balance * 0.08;
+            request.CollateralCashflows.Add(new PeriodCashflowDto
+            {
+                Period = m + 1, CashflowDate = FirstPayDate.AddMonths(m), GroupNum = "4", BeginBalance = balance,
+                Balance = balance - paid, UnscheduledPrincipal = paid, Interest = balance * 6.6 / 1200,
+                NetInterest = balance * 6.6 / 1200, Wac = 6.6,
+            });
+            balance -= paid;
+        }
+
+        var face = deal.Tranches.ToDictionary(t => t.TrancheName, t => t.OriginalBalance);
+        deal.Tranches.Add(Class(name, of.Sum(n => face[n]), "None", trancheType: "Exchanged"));
+        deal.ExchangeShares!.Add(new ExchangeShareDto
+        {
+            ExchangeTranche = name,
+            Shares = of.Select(n => new ExShareDto { TrancheName = n, ShareAmount = face[n] }).ToList(),
+        });
+        return request;
+    }
+
+    [Fact]
+    public void A_sum_of_an_accreting_class_and_an_ordinary_accrual_class_is_their_balance_cash_and_accretion()
+    {
+        // graam-flows#279: Ginnie Mae 2018-154's Class WZ, of XZ (another trust's accrual class) and ZW (its own pools').
+        var r = Ok(WithAnOrdinaryGroup("CZ", "A1", "ZB"));
+        var (cz, a1, zb) = (r.TrancheCashflows["CZ"], r.TrancheCashflows["A1"], r.TrancheCashflows["ZB"]);
+
+        a1.Sum(c => c.CapitalizedInterest).Should().BeGreaterThan(0, "the short months accrete");
+        zb.Should().Contain(c => c.ScheduledPrincipal < -0.5, "ZB accretes once B is retired or B's room is short");
+        foreach (var date in a1.Select(c => c.CashflowDate))
+        {
+            var (x, y, z) = (On(cz, date), On(a1, date), On(zb, date));
+            x.BeginBalance.Should().BeApproximately(y.BeginBalance + z.BeginBalance, 1e-9, $"{date:d}");
+            x.Balance.Should().BeApproximately(y.Balance + z.Balance, 1e-9, $"{date:d}");
+            x.Interest.Should().BeApproximately(y.Interest + z.Interest, 1e-9);
+            x.CapitalizedInterest.Should().BeApproximately(y.CapitalizedInterest, 1e-9);
+            (x.ScheduledPrincipal + x.UnscheduledPrincipal).Should().BeApproximately(
+                y.ScheduledPrincipal + y.UnscheduledPrincipal + z.ScheduledPrincipal + z.UnscheduledPrincipal, 1e-9);
+        }
+
+        var plain = Ok(WithAnOrdinaryGroup("BZ", "B", "ZB")).TrancheCashflows;
+        foreach (var name in new[] { "A1", "ZB", "B" })
+            r.TrancheCashflows[name].Select(c => (c.Balance, c.Interest))
+                .Should().Equal(plain[name].Select(c => (c.Balance, c.Interest)), $"{name} is held, not exchanged");
+    }
+
+    [Theory]
+    [InlineData("I1", "ZB")]
+    [InlineData("A1", "IB")]
+    public void A_sum_with_an_interest_only_class_beside_an_ordinary_one_is_refused(string first, string second) =>
+        Refusal(WithAnOrdinaryGroup("CZ", first, second)).Should().Contain("only of principal-bearing classes");
 }
