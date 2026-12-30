@@ -43,6 +43,10 @@ public class TermSofrIndexTests
         { "TBill6M", "Cmt6M", "tbill_6m" },
         { "Mta12M", "Cmt1Y", "mta_12m" },
         { "Cofi11", "Mta12M", "cofi_11" },
+        // Three more (#275), each against the one nearest it.
+        { "Cmt10Y", "Cmt5Y", "cmt_10y" },
+        { "Pmms30Y", "Cmt10Y", "pmms_30y" },
+        { "FedCofi", "Cofi11", "fed_cofi" },
     };
 
     private static List<double[]> Flat(double rate) => new() { new[] { 0.0, rate } };
@@ -293,6 +297,9 @@ public class TermSofrIndexTests
         ((int)MarketDataInstEnum.TBill6M).Should().Be(31);
         ((int)MarketDataInstEnum.Mta12M).Should().Be(32);
         ((int)MarketDataInstEnum.Cofi11).Should().Be(33);
+        ((int)MarketDataInstEnum.Cmt10Y).Should().Be(34);
+        ((int)MarketDataInstEnum.Pmms30Y).Should().Be(35);
+        ((int)MarketDataInstEnum.FedCofi).Should().Be(36);
     }
 
     [Fact]

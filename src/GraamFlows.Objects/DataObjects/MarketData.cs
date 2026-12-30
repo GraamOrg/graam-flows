@@ -45,6 +45,9 @@ public class MarketData
     public double TBill6M { get; set; }
     public double Mta12M { get; set; }
     public double Cofi11 { get; set; }
+    public double Cmt10Y { get; set; }
+    public double Pmms30Y { get; set; }
+    public double FedCofi { get; set; }
 
     [XmlIgnore] public Dictionary<MarketDataInstEnum, MarketDataQuote> Quotes { get; }
 
@@ -118,6 +121,12 @@ public class MarketData
                 return Mta12M;
             case MarketDataInstEnum.Cofi11:
                 return Cofi11;
+            case MarketDataInstEnum.Cmt10Y:
+                return Cmt10Y;
+            case MarketDataInstEnum.Pmms30Y:
+                return Pmms30Y;
+            case MarketDataInstEnum.FedCofi:
+                return FedCofi;
             default:
                 throw new ArgumentException($"{mdInst} is not known!");
         }
@@ -240,6 +249,15 @@ public class MarketData
                 break;
             case MarketDataInstEnum.Cofi11:
                 Cofi11 = value;
+                break;
+            case MarketDataInstEnum.Cmt10Y:
+                Cmt10Y = value;
+                break;
+            case MarketDataInstEnum.Pmms30Y:
+                Pmms30Y = value;
+                break;
+            case MarketDataInstEnum.FedCofi:
+                FedCofi = value;
                 break;
             default:
                 throw new ArgumentException($"{mdInst} is not known!");
