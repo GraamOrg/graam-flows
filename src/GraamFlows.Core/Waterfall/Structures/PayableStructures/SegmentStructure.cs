@@ -38,25 +38,25 @@ public class SegmentStructure : BasePayable
 
     public override PrincipalReceipt PaySp(IPayable parent, DateTime cfDate, double prin, Action payRuleExec)
     {
-        _ledger.Pay(Name, cfDate, prin);
+        _ledger.PayScheduled(Name, cfDate, prin);
         return Payable.PaySp(this, cfDate, prin, payRuleExec);
     }
 
     public override PrincipalReceipt PayUsp(IPayable parent, DateTime cfDate, double prin, Action payRuleExec)
     {
-        _ledger.Pay(Name, cfDate, prin);
+        _ledger.PayUnscheduled(Name, cfDate, prin);
         return Payable.PayUsp(this, cfDate, prin, payRuleExec);
     }
 
     public override PrincipalReceipt PayRp(IPayable parent, DateTime cfDate, double prin, Action payRuleExec)
     {
-        _ledger.Pay(Name, cfDate, prin);
+        _ledger.PayUnscheduled(Name, cfDate, prin);
         return Payable.PayRp(this, cfDate, prin, payRuleExec);
     }
 
     public override void PayWritedown(IPayable parent, DateTime cfDate, double amount, Action payRuleExec)
     {
-        _ledger.Pay(Name, cfDate, amount);
+        _ledger.WriteDown(Name, cfDate, amount);
         Payable.PayWritedown(this, cfDate, amount, payRuleExec);
     }
 

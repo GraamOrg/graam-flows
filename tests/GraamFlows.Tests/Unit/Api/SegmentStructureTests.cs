@@ -180,6 +180,34 @@ public class SegmentStructureTests
             second[name].Select(r => r.Balance).Should().Equal(first[name].Select(r => r.Balance));
     }
 
+    private static WaterfallRequest WithNotional(string reference)
+    {
+        var request = Request(Classes, Seq(Segment("1", S1, Order()),
+            new PayableStructureDto { Type = "PRORATA", Children = new() { Single("A"), Segment("2", S2, Order()) } }));
+        var io = Class("IO", S2 / 10, 3);
+        (io.CashflowType, io.PayFrom, io.NotionalReference) = ("IO", "Notional", reference);
+        request.Deal!.Tranches!.Add(io);
+        request.Deal.UnifiedWaterfall!.Steps.Single(s => s.Type == "INTEREST").Structure!.Tranches!.Add("IO");
+        return request;
+    }
+
+    [Fact]
+    public void A_notional_on_a_segment_falls_as_the_segments_balance_does()
+    {
+        var cf = Ok(WithNotional("SEGMENT_2"));
+        var rows = Collateral();
+        double pool = 0;
+        for (var i = 0; i < cf["IO"].Count; i++)
+        {
+            pool += Paid(rows[i]);
+            var toSegment2 = Math.Max(pool - S1, 0) * S2 / (A + S2);
+            cf["IO"][i].Balance.Should().BeApproximately((S2 - toSegment2) / 10, 0.01, $"period {i + 1}");
+        }
+
+        Refusal(WithNotional("SEGMENT_9")).Should().Contain("Segment 9");
+        Refusal(WithNotional("SEGMENT_1,SEGMENT_2")).Should().Contain("State one Segment alone");
+    }
+
     [Fact]
     public void A_segment_states_its_name_its_balance_and_one_order()
     {

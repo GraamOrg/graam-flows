@@ -12,7 +12,7 @@ public class SegmentLedger
 
     private sealed class Entry
     {
-        public double Stated, Balance, PaidOnDate;
+        public double Stated, Balance, Scheduled, Unscheduled, Loss;
         public DateTime Date;
     }
 
@@ -36,15 +36,31 @@ public class SegmentLedger
     public double BeginBalance(string name, DateTime date)
     {
         var entry = _segments[name];
-        return entry.Balance + (entry.Date == date ? entry.PaidOnDate : 0);
+        return entry.Balance + (entry.Date == date ? entry.Scheduled + entry.Unscheduled + entry.Loss : 0);
     }
 
-    public void Pay(string name, DateTime date, double amount)
+    /// <summary>What the segment was paid and written down on <paramref name="date" />; null when the group
+    /// states no such segment.</summary>
+    public (double Unscheduled, double Scheduled, double Loss)? PaidOn(string name, DateTime date)
+    {
+        if (!_segments.TryGetValue(name, out var entry))
+            return null;
+        return entry.Date == date ? (entry.Unscheduled, entry.Scheduled, entry.Loss) : (0, 0, 0);
+    }
+
+    public void PayScheduled(string name, DateTime date, double amount) => On(name, date, amount).Scheduled += amount;
+
+    public void PayUnscheduled(string name, DateTime date, double amount) =>
+        On(name, date, amount).Unscheduled += amount;
+
+    public void WriteDown(string name, DateTime date, double amount) => On(name, date, amount).Loss += amount;
+
+    private Entry On(string name, DateTime date, double amount)
     {
         var entry = _segments[name];
         if (entry.Date != date)
-            (entry.Date, entry.PaidOnDate) = (date, 0);
-        entry.PaidOnDate += amount;
+            (entry.Date, entry.Scheduled, entry.Unscheduled, entry.Loss) = (date, 0, 0, 0);
         entry.Balance -= amount;
+        return entry;
     }
 }

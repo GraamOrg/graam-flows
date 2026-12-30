@@ -425,7 +425,7 @@ Each step uses a payable structure tree to define distribution order:
 | Enhancement cap | `CSCAP(0.055, seniors, subs)` | Redirect excess credit support to subs |
 | Target balance | `TARGET('var', primary, cap)` | Pay the primary leg down to a target balance, the rest to the cap leg |
 | Planned amortization | `PAC('schedule', senior, support)` | Pay the PAC class to its scheduled balance, the rest to support |
-| Segment | `SEGMENT('1', 6000000, order)` | A part of some classes' principal paid by name, down from its own balance; its payments go on by `order`, and segments whose payments are aggregated state the same one (JSON: `{"type": "SEGMENT", "segment": "1", "segmentBalance": 6000000, "children": [...]}`) |
+| Segment | `SEGMENT('1', 6000000, order)` | A part of some classes' principal paid by name, down from its own balance; its payments go on by `order`, and segments whose payments are aggregated state the same one; a notional follows one by `"notionalReference": "SEGMENT_1"` (JSON: `{"type": "SEGMENT", "segment": "1", "segmentBalance": 6000000, "children": [...]}`) |
 | Fixed amount | `FIXED(var, primary, overflow)` | Up to a dollar amount each payment date to primary, the rest to overflow, then back to primary. One amount per date across scheduled, prepaid and recovered principal; what a date does not pay is not carried forward. For an amount with a start date, give its scheduled variable a row of 0 up to that date: before its first row a scheduled variable reads the nearest row's value |
 | Forced paydown | `FORCE_PAYDOWN(forced, support)` | Force one tranche to zero first |
 | Accrete | `ACCRETE('OC')` | Accrete an OC class's balance from excess |

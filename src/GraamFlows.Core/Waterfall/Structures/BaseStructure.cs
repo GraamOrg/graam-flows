@@ -53,6 +53,9 @@ public abstract class BaseStructure : IWaterfall
                 unschedPrin * (1 - waterfallFactor), schedPrin * (1 - waterfallFactor));
     }
 
+    /// <summary>A notional reference to one of the class's group's Segments: "SEGMENT_1".</summary>
+    public const string SegmentNotionalPrefix = "SEGMENT_";
+
     /// <summary>A notional reference to one subgroup's collateral: "SUBGROUP_1B".</summary>
     public const string SubgroupNotionalPrefix = "SUBGROUP_";
 
@@ -402,6 +405,20 @@ public abstract class BaseStructure : IWaterfall
                 {
                     notionalClass.Pay(cashflowDate, subs.Unscheduled, subs.Scheduled);
                     notionalClass.Writedown(cashflowDate, subs.Loss);
+                }
+
+                // A share of a Segment ("3.8461530943% of Segment 1"): it falls as the Segment's own balance does.
+                foreach (var reference in notionals.Where(n => n.StartsWith(SegmentNotionalPrefix, StringComparison.Ordinal)))
+                {
+                    var segment = reference[SegmentNotionalPrefix.Length..];
+                    var paid = dynGroup.Segments.PaidOn(segment, cashflowDate) ??
+                               throw new DealModelingException(dynGroup.Deal.DealName,
+                                   $"Class '{notionalClass.Tranche.TrancheName}' states a notional on Segment {segment}, " +
+                                   "which its group's structures do not pay.");
+                    var begin = dynGroup.Segments.BeginBalance(segment, cashflowDate);
+                    var share = begin > 0.01 ? notionalClass.BeginBalance(cashflowDate) / begin : 0;
+                    notionalClass.Pay(cashflowDate, paid.Unscheduled * share, paid.Scheduled * share);
+                    notionalClass.Writedown(cashflowDate, paid.Loss * share);
                 }
 
                 // pay notionals off of groups: at the share of each the class states (notionalWeights, "60% of

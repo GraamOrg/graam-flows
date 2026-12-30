@@ -201,6 +201,10 @@ public static class UnifiedWaterfallBuilder
         return slice;
     }
 
+    /// <summary>A notional reference to a Segment: "SEGMENT_1".</summary>
+    private static bool IsSegmentReference(string reference) =>
+        reference.StartsWith("SEGMENT_", StringComparison.Ordinal) && reference.Length > 8;
+
     /// <summary>A notional reference to a subgroup's collateral: "SUBGROUP_1B".</summary>
     private static bool IsSubgroupReference(string reference) =>
         reference.StartsWith("SUBGROUP_", StringComparison.Ordinal) && reference.Length > 9;
@@ -457,6 +461,17 @@ public static class UnifiedWaterfallBuilder
                 "State the classes (\"A1,A2\") or the collateral group (\"GROUP_1\") in notionalReference.");
         if (WeightedCollateralReferences(t, refs, byName, poolReferences) is { } weighted)
             return (stated, weighted);
+        // One of the class's group's Segments ("3.8461530943% of Segment 1"), named alone; that the group pays
+        // it is checked when the run reads it.
+        if (refs.Any(IsSegmentReference))
+        {
+            if (refs.Count > 1)
+                throw new InvalidOperationException(
+                    $"'{t.TrancheName}' states a notional on '{t.NotionalReference}', which mixes a Segment with " +
+                    "other references. State one Segment alone.");
+            return (stated, refs[0]);
+        }
+
         // Subgroups' collateral ("SUBGROUP_1B", or "SUBGROUP_3B,SUBGROUP_3C" for one percentage of
         // several subgroups' Trust Assets together; the collateral stated by subgroup): subgroups
         // only, as a group's is alone; that the collateral states each is checked when the run reads
