@@ -83,8 +83,9 @@ public static class UnifiedWaterfallBuilder
             var weights = NotionalWeightsOf(t, payFrom, payFrom == "Exchange" ? exchangeNotional : exchangableTranche);
             var slice = NotionalSliceOf(t, payFrom, payFrom == "Exchange" ? exchangeNotional : exchangableTranche,
                 PoolReferences(waterfall), byName);
-            // Only a notional class's notional ends (PayNotionalClasses).
-            if (t.NotionalEndDate != null && payFrom != "Notional")
+            // Only a notional ends (PayNotionalClasses): a notional class's, or an interest-only exchange
+            // class's stated on classes or collateral (PayExchangeables).
+            if (t.NotionalEndDate != null && payFrom != "Notional" && exchangeNotional == null)
                 throw new InvalidOperationException(
                     $"'{t.TrancheName}' states a notionalEndDate but is paid '{payFrom}': only a class paid on a " +
                     "notional has one that ends.");

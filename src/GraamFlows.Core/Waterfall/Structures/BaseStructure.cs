@@ -548,7 +548,11 @@ public abstract class BaseStructure : IWaterfall
             var notional = slice != null || IsSubgroupNotional(stated) || weighted
                 ? null
                 : NotionalReferenceOf(groups, exchClass);
-            if (slice != null)
+            if (exchClass.DealStructure?.NotionalEndDate is { } end && cashflowDate >= end)
+                // Its notional ends, as the notionals exchanged for it do: what is left of it is paid off on
+                // that date (PayNotionalClasses).
+                sp = Math.Max(exchClass.Balance, 0);
+            else if (slice != null)
             {
                 // A band of one group's or subgroup's collateral or of classes, as a notional class's on it
                 // is (PayNotionalClasses).

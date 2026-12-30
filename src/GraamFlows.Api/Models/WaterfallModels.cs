@@ -717,7 +717,8 @@ public class TrancheDto
     ///     (GNMA 2010-029's IK). The notional is paid off, whole, at the first cash-flow date on or after
     ///     this date, so it accrues interest through the period that date pays and none after. The
     ///     caller dates it between the last period's Distribution Date and the one before. Null: the
-    ///     notional runs for the life of the classes it follows, as before.
+    ///     notional runs for the life of the classes it follows, as before. An interest-only exchange class
+    ///     received for notionals that end states the same date.
     /// </summary>
     public DateTime? NotionalEndDate { get; set; }
 
