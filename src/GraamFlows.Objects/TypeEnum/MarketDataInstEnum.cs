@@ -52,7 +52,15 @@ public enum MarketDataInstEnum
     Cmt5Y,
     TBill6M,
     Mta12M,
-    Cofi11
+    Cofi11,
+
+    // Three more a hybrid adjustable-rate mortgage certificate or a class resets on (graam-flows#275),
+    // each its own rate. Cmt10Y is the ten-year Treasury constant-maturity yield. Pmms30Y is the primary
+    // mortgage market rate, 30-year fixed. FedCofi is the Federal Cost of Funds, not the 11th District's.
+    // Appended, so every existing member keeps its ordinal.
+    Cmt10Y,
+    Pmms30Y,
+    FedCofi
 }
 
 public enum MarketDataTypeEnum

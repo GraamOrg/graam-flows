@@ -53,6 +53,9 @@ public abstract class BaseStructure : IWaterfall
                 unschedPrin * (1 - waterfallFactor), schedPrin * (1 - waterfallFactor));
     }
 
+    /// <summary>A notional reference to one of the class's group's Segments: "SEGMENT_1".</summary>
+    public const string SegmentNotionalPrefix = "SEGMENT_";
+
     /// <summary>A notional reference to one subgroup's collateral: "SUBGROUP_1B".</summary>
     public const string SubgroupNotionalPrefix = "SUBGROUP_";
 
@@ -404,6 +407,20 @@ public abstract class BaseStructure : IWaterfall
                     notionalClass.Writedown(cashflowDate, subs.Loss);
                 }
 
+                // A share of a Segment ("3.8461530943% of Segment 1"): it falls as the Segment's own balance does.
+                foreach (var reference in notionals.Where(n => n.StartsWith(SegmentNotionalPrefix, StringComparison.Ordinal)))
+                {
+                    var segment = reference[SegmentNotionalPrefix.Length..];
+                    var paid = dynGroup.Segments.PaidOn(segment, cashflowDate) ??
+                               throw new DealModelingException(dynGroup.Deal.DealName,
+                                   $"Class '{notionalClass.Tranche.TrancheName}' states a notional on Segment {segment}, " +
+                                   "which its group's structures do not pay.");
+                    var begin = dynGroup.Segments.BeginBalance(segment, cashflowDate);
+                    var share = begin > 0.01 ? notionalClass.BeginBalance(cashflowDate) / begin : 0;
+                    notionalClass.Pay(cashflowDate, paid.Unscheduled * share, paid.Scheduled * share);
+                    notionalClass.Writedown(cashflowDate, paid.Loss * share);
+                }
+
                 // pay notionals off of groups: at the share of each the class states (notionalWeights, "60% of
                 // the Group 9 Trust Assets" beside its classes), or from the share of the group the notional
                 // began the period at, when it follows that group alone.
@@ -531,7 +548,11 @@ public abstract class BaseStructure : IWaterfall
             var notional = slice != null || IsSubgroupNotional(stated) || weighted
                 ? null
                 : NotionalReferenceOf(groups, exchClass);
-            if (slice != null)
+            if (exchClass.DealStructure?.NotionalEndDate is { } end && cashflowDate >= end)
+                // Its notional ends, as the notionals exchanged for it do: what is left of it is paid off on
+                // that date (PayNotionalClasses).
+                sp = Math.Max(exchClass.Balance, 0);
+            else if (slice != null)
             {
                 // A band of one group's or subgroup's collateral or of classes, as a notional class's on it
                 // is (PayNotionalClasses).

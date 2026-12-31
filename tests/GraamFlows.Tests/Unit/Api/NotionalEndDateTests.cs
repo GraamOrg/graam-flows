@@ -164,4 +164,56 @@ public class NotionalEndDateTests
             .Should().BeOfType<BadRequestObjectResult>().Subject;
         System.Text.Json.JsonSerializer.Serialize(bad.Value).Should().Contain("only a class paid on a notional has one that ends");
     }
+
+    /// <summary>
+    ///     An interest-only class received for notionals that end (a REMIC's MX class of two "for the first
+    ///     36 Accrual Periods" strips) ends with them, its own notional stated on the classes they follow.
+    /// </summary>
+    [Fact]
+    public void An_exchange_class_of_an_ending_notional_ends_with_it()
+    {
+        var cf = Ok(ExchangeRequest("A")).TrancheCashflows;
+        for (var i = 0; i < Periods; i++)
+        {
+            cf["MX"][i].Balance.Should().BeApproximately(cf["X"][i].Balance, 0.01, $"period {i + 1}");
+            cf["MX"][i].Interest.Should().BeApproximately(cf["X"][i].Interest, 0.01, $"period {i + 1}");
+        }
+
+        cf["MX"][Periods - 1].Balance.Should().BeApproximately(0, 0.01, "it ends when they do");
+        cf["MX"].Skip(Periods).Sum(r => r.Interest).Should().BeApproximately(0, 0.01);
+    }
+
+    [Fact]
+    public void An_end_date_on_an_exchange_class_that_states_no_notional_is_refused()
+    {
+        var bad = new WaterfallController(NullLogger<WaterfallController>.Instance).Execute(ExchangeRequest(null)).Result
+            .Should().BeOfType<BadRequestObjectResult>().Subject;
+        System.Text.Json.JsonSerializer.Serialize(bad.Value).Should().Contain("only a class paid on a notional has one that ends");
+    }
+
+    private static WaterfallRequest ExchangeRequest(string? follows)
+    {
+        var request = Request(EndDate);
+        request.Deal.Tranches.Add(new TrancheDto
+        {
+            TrancheName = "MX",
+            OriginalBalance = Share * ABalance,
+            TrancheType = "Exchanged",
+            CashflowType = "IO",
+            CouponType = "Fixed",
+            FixedCoupon = 4.0,
+            ClassReference = "MX",
+            NotionalReference = follows,
+            NotionalEndDate = EndDate,
+            SubordinationOrder = 60,
+            FirstPayDate = FirstPayDate,
+            PayFrequency = 12,
+            PayDay = FirstPayDate.Day
+        });
+        request.Deal.ExchangeShares = new List<ExchangeShareDto>
+        {
+            new() { ExchangeTranche = "MX", Shares = new List<ExShareDto> { new() { TrancheName = "X", ShareAmount = 1.0 } } }
+        };
+        return request;
+    }
 }

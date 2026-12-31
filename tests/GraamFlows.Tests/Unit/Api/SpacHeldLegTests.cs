@@ -168,6 +168,47 @@ public class SpacHeldLegTests
     }
 
     [Fact]
+    public void A_class_held_in_a_scheduled_leg_and_paid_the_rest_there_counts_once_against_the_schedule()
+    {
+        // "1. To A and B, until reduced to their Aggregate Scheduled Balance: a. Concurrently, while A is outstanding:
+        // 60% to A and 40% to B; b. To B. 2. To S, until retired. 3. To A and B, as in step 1". B is held where A's
+        // retirement leaves it, then paid the rest. Its room in both steps was counted against the schedule, B's part
+        // above the hold twice, so the leg was paid past the schedule by that much.
+        const double a = 240_000, b = 260_000, s = 500_000, hold = 100_000;
+        var order = Seq(Split(new[] { 60.0, 40.0 }, Single("A"), Spac("B_HELD", Single("B"))), Single("B"));
+        var request = Request(new[] { ("A", a), ("B", b), ("S", s) },
+            new PayableStructureDto { Type = "PAC", ScheduleVariable = "AB_SCHED", Senior = order, Support = Single("S") },
+            ("B_HELD", hold));
+        var dates = Collateral().Select(r => r.CashflowDate).ToList();
+        double Scheduled(int i) => Math.Max(a + b - 15_000.0 * (i + 1), 0);
+        request.Deal!.ScheduledVariables!.AddRange(dates.Select((d, i) => new ScheduledVariableDto
+        {
+            VariableName = "AB_SCHED", BeginDate = d, EndDate = i + 1 < dates.Count ? dates[i + 1].AddDays(-1) : new DateTime(2100, 1, 16),
+            Value = Scheduled(i)
+        }));
+
+        var cf = Ok(request);
+        var sRetires = cf["S"].FindIndex(r => r.Balance < 0.01);
+        sRetires.Should().BeGreaterThan(5);
+        var checkedHeld = 0;
+        var expected = a + b;
+        var pool = Collateral();
+        for (var i = 0; i < sRetires; i++)
+        {
+            // Paid to the schedule, or by all the month's principal where that does not reach it.
+            expected = Math.Max(Scheduled(i), expected - pool[i].ScheduledPrincipal - pool[i].UnscheduledPrincipal);
+            (cf["A"][i].Balance + cf["B"][i].Balance).Should().BeApproximately(expected, 0.01, $"period {i + 1}");
+            if (cf["A"][i].Balance > 0.01)
+                cf["B"][i].Balance.Should().BeApproximately(b - (a - cf["A"][i].Balance) * 40 / 60, 0.01, $"period {i + 1}");
+            else
+                checkedHeld++;
+        }
+
+        checkedHeld.Should().BeGreaterThan(0, "the schedule is still being paid after A retires");
+        cf.Values.SelectMany(r => r).Sum(Principal).Should().BeApproximately(Pool, 1e-4);
+    }
+
+    [Fact]
     public void A_spac_states_its_variable_and_one_child()
     {
         Refusal(Request(new[] { ("A", 600_000.0), ("B", 400_000.0) },

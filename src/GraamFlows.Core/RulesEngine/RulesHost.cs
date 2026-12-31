@@ -119,6 +119,9 @@ namespace GraamFlows.RulesEngine
         public double tbill_6m => _rateProvider.GetRate(MarketDataInstEnum.TBill6M, _cfDate);
         public double mta_12m => _rateProvider.GetRate(MarketDataInstEnum.Mta12M, _cfDate);
         public double cofi_11 => _rateProvider.GetRate(MarketDataInstEnum.Cofi11, _cfDate);
+        public double cmt_10y => _rateProvider.GetRate(MarketDataInstEnum.Cmt10Y, _cfDate);
+        public double pmms_30y => _rateProvider.GetRate(MarketDataInstEnum.Pmms30Y, _cfDate);
+        public double fed_cofi => _rateProvider.GetRate(MarketDataInstEnum.FedCofi, _cfDate);
 
         public void Reset(RulesResults rulesResults, List<TriggerValue> triggerResults, DynamicGroup dynGroup, PeriodCashflows periodCf, IEnumerable<DynamicClass> payRuleClass)
         {
@@ -609,6 +612,22 @@ namespace GraamFlows.RulesEngine
             try
             {
                 return new SplitStructure(parsed, payables);
+            }
+            catch (ArgumentException e)
+            {
+                throw new DealModelingException(DynamicGroup.Deal.DealName, e.Message);
+            }
+        }
+
+        /// <summary>
+        ///     A Segment paid down from its own balance, its payments allocated to <paramref name="payable" />:
+        ///     <see cref="SegmentStructure" />.
+        /// </summary>
+        protected SegmentStructure SEGMENT(string name, double balance, IPayable payable)
+        {
+            try
+            {
+                return new SegmentStructure(DynamicGroup.Segments, name, balance, payable);
             }
             catch (ArgumentException e)
             {
