@@ -78,7 +78,7 @@ public class DynamicTranche : DynamicClass
         trancheCashflow.Coupon = coupon;
         var effCoupon = interest / (balance * .01 * frac);
         // Guard a zero/near-zero face (IO notional before it's set, paid-off
-        // tranche) — interest / 0 is Infinity/NaN. Payscen parity.
+        // tranche) — interest / 0 is Infinity/NaN, reported as an effective coupon of 0.
         if (double.IsNaN(effCoupon) || double.IsInfinity(effCoupon))
             effCoupon = 0;
         trancheCashflow.EffectiveCoupon = effCoupon;

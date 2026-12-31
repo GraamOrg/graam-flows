@@ -31,7 +31,7 @@ namespace GraamFlows.Api.Validation;
 /// <list type="bullet">
 /// <item><b>It validates only what the engine will actually read.</b> The three input
 /// shapes are a priority ladder in <c>CalcCollateralController.CreateAssumptions</c> —
-/// typed vectors beat PolyPaths strings beat scalars — and <see cref="Validate"/>
+/// typed vectors beat vector strings beat scalars — and <see cref="Validate"/>
 /// mirrors that ladder exactly. Naming a shadowed field would point the user at a
 /// value the projection never touched. This is not hypothetical: harmony's client
 /// sends a synthetic mean scalar alongside every vector it posts, so the shadowed
@@ -179,31 +179,31 @@ public static class AssumptionValidation
         };
 
         // Mirror CreateAssumptions' priority ladder. Priority 1 fires when ANY typed
-        // vector is present (and then the PolyPaths strings are ignored wholesale);
-        // priority 2 fires when any PolyPaths string is present; otherwise scalars.
+        // vector is present (and then the vector strings are ignored wholesale);
+        // priority 2 fires when any vector string is present; otherwise scalars.
         // Within the winning tier, a field without its own vector still falls back to
         // its scalar.
         var hasArrays = fields.Any(f => f.Vector != null);
         var hasVectorStrs = !hasArrays && fields.Any(f => !string.IsNullOrEmpty(f.VectorStr));
 
-        // The PolyPaths tier builds CPR/CDR assumptions whatever the declared types, so any other
+        // The vector-string tier builds CPR/CDR assumptions whatever the declared types, so any other
         // type sent with those strings would run as CPR or CDR - CPY from the first period, SMM 0.5
         // as an annual 0.5% CPR, and so on. Refused rather than answered.
         if (hasVectorStrs && prepaymentType != PrepaymentConvention.Cpr)
             return $"assumptions.prepaymentType = \"{assumptions.PrepaymentType!.Trim()}\" cannot be combined " +
-                   "with the PolyPaths vector strings (cprVectorStr, cdrVectorStr, ...): that path runs CPR. " +
+                   "with the vector strings (cprVectorStr, cdrVectorStr, ...): that path runs CPR. " +
                    "Send the scalar or the per-period arrays (cprVector, cdrVector, ...) instead.";
         if (hasVectorStrs && lossAmount)
-            return "assumptions.severityType = \"LossAmount\" cannot be combined with the PolyPaths vector " +
+            return "assumptions.severityType = \"LossAmount\" cannot be combined with the vector " +
                    "strings (cprVectorStr, cdrVectorStr, ...): that path reads severity as a percentage. Send the " +
                    "scalar or the per-period arrays (cprVector, cdrVector, severityVector, ...) instead.";
         if (hasVectorStrs && onOriginal)
-            return "assumptions.delinquencyType = \"PctOrigBal\" cannot be combined with the PolyPaths vector " +
+            return "assumptions.delinquencyType = \"PctOrigBal\" cannot be combined with the vector " +
                    "strings (cprVectorStr, cdrVectorStr, ...): that path runs delinquency on the current balance. " +
                    "Send the scalar or the per-period arrays (cprVector, cdrVector, ...) instead.";
         if (hasVectorStrs && defaultType != DefaultConvention.Cdr)
             return $"assumptions.defaultType = \"{assumptions.DefaultType!.Trim()}\" cannot be combined " +
-                   "with the PolyPaths vector strings (cprVectorStr, cdrVectorStr, ...): that path runs CDR. " +
+                   "with the vector strings (cprVectorStr, cdrVectorStr, ...): that path runs CDR. " +
                    "Send the scalar or the per-period arrays (cprVector, cdrVector, ...) instead.";
 
         var errors = new List<Problem>();
@@ -268,7 +268,7 @@ public static class AssumptionValidation
     }
 
     /// <summary>
-    /// Validate a PolyPaths vector string ("1000", "1.0R12,6.0", "202301,1.0R12,6.0")
+    /// Validate a vector string ("1000", "1.0R12,6.0", "202301,1.0R12,6.0")
     /// by parsing it exactly the way <c>DealLevelAssumptions.CreateConstAssumptions</c>
     /// does and range-checking the values it actually yields. This shape was the one
     /// hole in the guard: it wins over the scalars whenever it is present, so a
@@ -279,16 +279,16 @@ public static class AssumptionValidation
     private static void CheckVectorString(
         List<Problem> errors, string path, string vectorStr, int anchorAbsT, int horizon, RateField field)
     {
-        IAnchorableVector parsed;
+        IRateVector parsed;
         try
         {
-            parsed = PolyPathsVectorLanguageParser.parseAnchorableVector(vectorStr, 0, null, anchorAbsT);
+            parsed = VectorStringParser.Parse(vectorStr, anchorAbsT);
         }
         catch (Exception ex)
         {
             Add(errors, new Problem(
                 $"{path} = \"{vectorStr}\" is not a valid vector: {ex.Message} " +
-                "Expected a PolyPaths vector — a plain number (\"6.0\"), a ramp (\"1.0R12,6.0\"), " +
+                "Expected a vector string — a plain number (\"6.0\"), a ramp (\"1.0R12,6.0\"), " +
                 "or an anchored ramp (\"202301,1.0R12,6.0\").", null));
             return;
         }
@@ -375,7 +375,7 @@ public static class AssumptionValidation
     private readonly record struct Problem(string Text, string? Hint);
 
     /// <summary>
-    /// How many periods of a PolyPaths vector to range-check. The engine sizes the
+    /// How many periods of a vector string to range-check. The engine sizes the
     /// projection off the assets' terms, so a ramp that only goes bad after every loan
     /// has amortized away is not reachable; a year of headroom over the longest term
     /// covers the reachable span, floored and capped so a malformed tape cannot make

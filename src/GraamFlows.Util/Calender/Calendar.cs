@@ -1,4 +1,23 @@
-﻿using GraamFlows.Objects.TypeEnum;
+﻿// Based on QLNet (https://github.com/amaggiulli/QLNet), src/QLNet/Time/Calendar.cs,
+// a C# port of QuantLib (https://www.quantlib.org), ql/time/calendar.hpp and ql/time/calendar.cpp.
+// Modified for this project.
+//
+// QLNet:
+//   Copyright (C) 2008 Siarhei Novik (snovik@gmail.com)
+//   Copyright (C) 2008-2024 Andrea Maggiulli (a.maggiulli@gmail.com)
+//   Copyright (C) 2008 Toyin Akin (toyin_akin@hotmail.com)
+// QuantLib:
+//   Copyright (C) 2000, 2001, 2002, 2003 RiskMap srl
+//   Copyright (C) 2003, 2004, 2005, 2006, 2007 StatPro Italia srl
+//   Copyright (C) 2006 Piter Dias
+//   Copyright (C) 2020 Leonardo Arcari
+//   Copyright (C) 2020 Kline s.r.l.
+//   Copyright (C) 2004 Jeff Yu
+//   Copyright (C) 2014 Paolo Mazzocchi
+//
+// The QLNet and QuantLib licenses are in THIRD_PARTY_NOTICES.
+
+using GraamFlows.Objects.TypeEnum;
 
 namespace GraamFlows.Util.Calender;
 

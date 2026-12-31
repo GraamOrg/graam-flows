@@ -33,19 +33,19 @@ internal static class AssumptionsFactory
         {
             var vpr = dto.CprVector != null
                 ? new ArrayVector(anchorAbsT, dto.CprVector)
-                : (IAnchorableVector)new ConstVector(anchorAbsT, dto.Cpr);
+                : (IRateVector)new ConstVector(anchorAbsT, dto.Cpr);
             var cdr = dto.CdrVector != null
                 ? new ArrayVector(anchorAbsT, dto.CdrVector)
-                : (IAnchorableVector)new ConstVector(anchorAbsT, dto.Cdr);
+                : (IRateVector)new ConstVector(anchorAbsT, dto.Cdr);
             var sev = dto.SeverityVector != null
                 ? new ArrayVector(anchorAbsT, dto.SeverityVector)
-                : (IAnchorableVector)new ConstVector(anchorAbsT, dto.Severity);
+                : (IRateVector)new ConstVector(anchorAbsT, dto.Severity);
             var delinq = dto.DelinquencyVector != null
                 ? new ArrayVector(anchorAbsT, dto.DelinquencyVector)
-                : (IAnchorableVector)new ConstVector(anchorAbsT, dto.Delinquency);
+                : (IRateVector)new ConstVector(anchorAbsT, dto.Delinquency);
             var adv = dto.AdvancingVector != null
                 ? new ArrayVector(anchorAbsT, dto.AdvancingVector)
-                : (IAnchorableVector)new ConstVector(anchorAbsT, dto.Advancing);
+                : (IRateVector)new ConstVector(anchorAbsT, dto.Advancing);
 
             var prepayType = ParsePrepaymentType(dto.PrepaymentType);
             var defaultType = ParseDefaultType(dto.DefaultType);
@@ -59,7 +59,7 @@ internal static class AssumptionsFactory
             };
         }
 
-        // Priority 2: PolyPaths format strings (legacy). These run CPR/CDR on the current balance
+        // Priority 2: vector strings. These run CPR/CDR on the current balance
         // whatever is declared; AssumptionValidation refuses any other type here before it reaches
         // this point.
         var hasVectorStrs = !string.IsNullOrEmpty(dto.CprVectorStr) ||

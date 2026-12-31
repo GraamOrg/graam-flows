@@ -45,7 +45,7 @@ public class CpyPrepaymentTests
         PrepaymentPremiumEndDate = premium,
     };
 
-    private static IAssetAssumptions Assumps(PrepaymentTypeEnum type, IAnchorableVector speed) =>
+    private static IAssetAssumptions Assumps(PrepaymentTypeEnum type, IRateVector speed) =>
         new AssetAssumptions(type, speed, DefaultTypeEnum.CDR,
             new ConstVector(DateUtil.CalcAbsT(ProjectionDate), 0.0),
             new ConstVector(DateUtil.CalcAbsT(ProjectionDate), 0.0));

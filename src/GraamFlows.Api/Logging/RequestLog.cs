@@ -10,7 +10,7 @@ public static class RequestLog
 
     /// <summary>
     ///     The scenario as its speeds read: <c>CPR 10 CDR 2 SEV 35</c>. A vector is shown by its length,
-    ///     a PolyPaths string as written; delinquency only when stated; per-asset overrides by count.
+    ///     a vector string as written; delinquency only when stated; per-asset overrides by count.
     /// </summary>
     public static string Scenario(AssumptionsDto? a, int perAssetCount = 0)
     {

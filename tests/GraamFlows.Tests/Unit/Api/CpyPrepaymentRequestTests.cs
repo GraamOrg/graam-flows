@@ -102,7 +102,7 @@ public class CpyPrepaymentRequestTests
     }
 
     [Fact]
-    public void Cpy_With_PolyPaths_Strings_Is_Refused_Not_Run_As_Cpr()
+    public void Cpy_With_Vector_Strings_Is_Refused_Not_Run_As_Cpr()
     {
         var request = Request("CPY", Loan("A", dated: true));
         request.Assumptions.CprVectorStr = "25.0";

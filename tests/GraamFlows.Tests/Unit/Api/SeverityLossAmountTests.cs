@@ -173,7 +173,7 @@ public class SeverityLossAmountTests
     }
 
     [Fact]
-    public void LossAmount_With_PolyPaths_Strings_Is_Refused()
+    public void LossAmount_With_Vector_Strings_Is_Refused()
     {
         var request = Request(10_000);
         request.Assumptions.CdrVectorStr = "6.0";

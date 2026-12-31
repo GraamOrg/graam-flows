@@ -325,9 +325,9 @@ public class CfCore
     }
 
     /// <summary>
-    ///     Build assumption array from IAnchorableVector, converting annual rates to monthly if needed.
+    ///     Build assumption array from IRateVector, converting annual rates to monthly if needed.
     /// </summary>
-    private static double[] BuildAssumptionArray(IAnchorableVector vector, int maxPeriods, int startTime,
+    private static double[] BuildAssumptionArray(IRateVector vector, int maxPeriods, int startTime,
         bool convertToMonthly, double divisor = 100.0, double defaultValue = 0.0)
     {
         var result = new double[maxPeriods];
@@ -366,7 +366,7 @@ public class CfCore
     /// <param name="poolAgeOffset">Pool age offset in months (weighted average WALA) to account for seasoning</param>
     /// <param name="wam">Weighted average remaining term in months (0 = no amortization adjustment)</param>
     /// <param name="defaultValue">Default value if vector is null</param>
-    private static double[] BuildAbsAssumptionArray(IAnchorableVector vector, int maxPeriods, int startTime,
+    private static double[] BuildAbsAssumptionArray(IRateVector vector, int maxPeriods, int startTime,
         int poolAgeOffset = 0, int wam = 0, double defaultValue = 0.0)
     {
         var result = new double[maxPeriods];
@@ -412,7 +412,7 @@ public class CfCore
     ///     For ABS prepay, the rate represents what percentage of ORIGINAL balance to prepay each period.
     ///     E.g., 2.0% ABS means prepay 2% of original balance each period = 0.02 in the array.
     /// </summary>
-    private static double[] BuildRawAbsArray(IAnchorableVector vector, int maxPeriods, int startTime,
+    private static double[] BuildRawAbsArray(IRateVector vector, int maxPeriods, int startTime,
         double defaultValue = 0.0)
     {
         var result = new double[maxPeriods];
@@ -430,7 +430,7 @@ public class CfCore
     /// <summary>
     ///     Build forbearance recovery array with special default handling.
     /// </summary>
-    private static double[] BuildForbearanceArray(IAnchorableVector vector, int maxPeriods, int startTime,
+    private static double[] BuildForbearanceArray(IRateVector vector, int maxPeriods, int startTime,
         double defaultValue)
     {
         var result = new double[maxPeriods];

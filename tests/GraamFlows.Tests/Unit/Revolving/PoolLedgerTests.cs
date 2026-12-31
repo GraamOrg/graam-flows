@@ -137,8 +137,8 @@ public class PoolLedgerTests
     [Fact]
     public void AnAnnualRateIsNeverConvertedGeometrically()
     {
-        var geometricMonthly = 1.0 - Math.Pow(1.0 - 0.06, 1.0 / 12.0);
-        geometricMonthly.Should().BeApproximately(0.005143, 1e-6);
+        var geometricRate = 1.0 - Math.Pow(1.0 - 0.06, 1.0 / 12.0);
+        geometricRate.Should().BeApproximately(0.005143, 1e-6);
 
         // A year of simple months adds back to the annual rate; geometric months do not.
         var year = Enumerable.Range(1, 12).Sum(month => DateTime.DaysInMonth(2026, month));

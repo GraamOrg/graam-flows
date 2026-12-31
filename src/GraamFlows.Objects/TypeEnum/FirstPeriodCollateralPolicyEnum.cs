@@ -49,8 +49,7 @@ public enum FirstPeriodCollateralPolicyEnum
     /// Spend the pre-boundary periods in the first distribution. Correct when the
     /// collateral dated before the first pay date is REAL trust property — a deal whose
     /// cut-off precedes its closing collects over that whole window and distributes it
-    /// on the first payment date. This is the US ABS/RMBS convention and what Payscen
-    /// does.
+    /// on the first payment date. This is the US ABS/RMBS convention.
     ///
     /// Conserves principal, but a distribution may then receive more than one collateral
     /// month — which is the #2748 flood. Correct where the document SAYS the first payment

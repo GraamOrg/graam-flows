@@ -2553,7 +2553,7 @@ public class ComposableStructure : BaseStructure
         // tranche (XS / excess spread) can sweep whatever is left after the
         // coupon-bearing classes. Coupon classes still take only their due, so
         // with no residual sweeper the excess flows back unchanged via the
-        // PayInterest return value (Payscen TrancheAllocator parity).
+        // PayInterest return value.
         var totalFundsForInterest = availableInterest + paidFromReserve;
         var paid = dynGroup.InterestPayable.PayInterest(null, periodCf.CashflowDate,
             totalFundsForInterest, rateProvider, allTranches);
@@ -2908,7 +2908,7 @@ public class ComposableStructure : BaseStructure
         // Pass all available interest (plus reserve top-up) so a ResidualInterest
         // child sweeps the remainder; coupon classes take only their due, so the
         // excess flows back unchanged when there's no sweeper. Mirrors
-        // PayInterestStep (Payscen TrancheAllocator parity).
+        // PayInterestStep.
         var paid = child.PayInterest(null, periodCf.CashflowDate,
             availableInterest + paidFromReserve, rateProvider, allTranches);
 

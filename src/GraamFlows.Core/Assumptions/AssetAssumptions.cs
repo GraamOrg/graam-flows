@@ -7,8 +7,8 @@ namespace GraamFlows.Assumptions;
 
 public class AssetAssumptions : IAssetAssumptions
 {
-    public AssetAssumptions(PrepaymentTypeEnum prepaymentType, IAnchorableVector ppaySpeed, DefaultTypeEnum defaultType,
-        IAnchorableVector defaultRate, IAnchorableVector severityRate)
+    public AssetAssumptions(PrepaymentTypeEnum prepaymentType, IRateVector ppaySpeed, DefaultTypeEnum defaultType,
+        IRateVector defaultRate, IRateVector severityRate)
     {
         // PercentCPR is an annual-rate convention that we eagerly normalize to
         // CPR here (the input is an SMM-shaped fraction the parser produced).
@@ -17,7 +17,7 @@ public class AssetAssumptions : IAssetAssumptions
         // type so CfCore can skip the annual→monthly de-annualization.
         if (prepaymentType == PrepaymentTypeEnum.PercentCPR)
         {
-            Prepayment = ppaySpeed.transform(MathUtil.ConvertToCpr);
+            Prepayment = ppaySpeed.Transform(MathUtil.ConvertToCpr);
             PrepaymentType = PrepaymentTypeEnum.CPR;
         }
         else
@@ -40,10 +40,10 @@ public class AssetAssumptions : IAssetAssumptions
         ForbearanceRecoveryMaturity = new ConstVector(100);
     }
 
-    public AssetAssumptions(PrepaymentTypeEnum prepaymentType, IAnchorableVector ppaySpeed, DefaultTypeEnum defaultType,
-        IAnchorableVector defaultRate, IAnchorableVector severityRate,
-        DelinqRateTypeEnum delinqRateType, IAnchorableVector delinqRate, IAnchorableVector delinqAdvPctPrin,
-        IAnchorableVector delinqAdvPctInt)
+    public AssetAssumptions(PrepaymentTypeEnum prepaymentType, IRateVector ppaySpeed, DefaultTypeEnum defaultType,
+        IRateVector defaultRate, IRateVector severityRate,
+        DelinqRateTypeEnum delinqRateType, IRateVector delinqRate, IRateVector delinqAdvPctPrin,
+        IRateVector delinqAdvPctInt)
         : this(prepaymentType, ppaySpeed, defaultType, defaultRate, severityRate)
     {
         DelinqRateType = delinqRateType;
@@ -53,11 +53,11 @@ public class AssetAssumptions : IAssetAssumptions
         ForbearanceRecoveryMaturity = new ConstVector(100);
     }
 
-    public AssetAssumptions(PrepaymentTypeEnum prepaymentType, IAnchorableVector ppaySpeed, DefaultTypeEnum defaultType,
-        IAnchorableVector defaultRate, IAnchorableVector severityRate,
-        DelinqRateTypeEnum delinqRateType, IAnchorableVector delinqRate, IAnchorableVector delinqAdvPctPrin,
-        IAnchorableVector delinqAdvPctInt,
-        IAnchorableVector forbRecovPrepay, IAnchorableVector forbRecovDefault, IAnchorableVector forbRecovMaturity)
+    public AssetAssumptions(PrepaymentTypeEnum prepaymentType, IRateVector ppaySpeed, DefaultTypeEnum defaultType,
+        IRateVector defaultRate, IRateVector severityRate,
+        DelinqRateTypeEnum delinqRateType, IRateVector delinqRate, IRateVector delinqAdvPctPrin,
+        IRateVector delinqAdvPctInt,
+        IRateVector forbRecovPrepay, IRateVector forbRecovDefault, IRateVector forbRecovMaturity)
         : this(prepaymentType, ppaySpeed, defaultType, defaultRate, severityRate)
     {
         DelinqRateType = delinqRateType;
@@ -70,10 +70,10 @@ public class AssetAssumptions : IAssetAssumptions
     }
 
     public PrepaymentTypeEnum PrepaymentType { get; }
-    public IAnchorableVector Prepayment { get; }
+    public IRateVector Prepayment { get; }
     public DefaultTypeEnum DefaultType { get; }
-    public IAnchorableVector DefaultRate { get; }
-    public IAnchorableVector Severity { get; }
+    public IRateVector DefaultRate { get; }
+    public IRateVector Severity { get; }
 
     /// <summary>
     ///     Recovery lag in months (graam-harmony #3449). Defaults to 0
@@ -82,12 +82,12 @@ public class AssetAssumptions : IAssetAssumptions
     /// </summary>
     public int RecoveryLag { get; set; }
 
-    public IAnchorableVector DelinqRate { get; }
+    public IRateVector DelinqRate { get; }
     public DelinqRateTypeEnum DelinqRateType { get; }
 
-    public IAnchorableVector DelinqAdvPctPrin { get; }
-    public IAnchorableVector DelinqAdvPctInt { get; }
-    public IAnchorableVector ForbearanceRecoveryPrepay { get; }
-    public IAnchorableVector ForbearanceRecoveryDefault { get; }
-    public IAnchorableVector ForbearanceRecoveryMaturity { get; }
+    public IRateVector DelinqAdvPctPrin { get; }
+    public IRateVector DelinqAdvPctInt { get; }
+    public IRateVector ForbearanceRecoveryPrepay { get; }
+    public IRateVector ForbearanceRecoveryDefault { get; }
+    public IRateVector ForbearanceRecoveryMaturity { get; }
 }

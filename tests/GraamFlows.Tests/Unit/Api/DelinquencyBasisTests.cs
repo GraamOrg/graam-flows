@@ -142,7 +142,7 @@ public class DelinquencyBasisTests
     }
 
     [Fact]
-    public void PctOrigBal_With_PolyPaths_Strings_Is_Refused()
+    public void PctOrigBal_With_Vector_Strings_Is_Refused()
     {
         var request = Request("PctOrigBal");
         request.Assumptions.DelinquencyVectorStr = "5.0";

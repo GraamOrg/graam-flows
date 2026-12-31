@@ -6,7 +6,7 @@ graam-flows is the source-available cashflow engine behind [Graam](https://graam
 
 It provides a deterministic, auditable engine for running structured credit deals — from collateral projections through waterfall execution to bond analytics.
 
-The goal is to move structured credit away from encrypted CDI files and fragmented spreadsheet models toward a shared, executable representation of a deal.
+The goal is to move structured credit away from encrypted deal files and fragmented spreadsheet models toward a shared, executable representation of a deal.
 
 Read more: [From CDI Files to Executable Deals](https://medium.com/@shariff.elkordy/from-cdi-files-to-executable-deals-open-sourcing-the-execution-layer-of-structured-credit-and-abf-ba17a56ee27c)
 
@@ -638,3 +638,5 @@ docs/                      Reference for the cash ledger and the excess-spread l
 ## License
 
 [Business Source License 1.1](LICENSE). You may use the engine at no charge, including inside your own firm. You may not sell access to it as a service that runs structured credit cashflow projections, waterfalls or bond analytics for others. It converts to Apache 2.0 on April 3, 2029. For other arrangements write to licensing@graam.ai.
+
+Parts of the engine are based on other open-source work: QLNet, QuantLib and Ryan Seghers' cubic spline code. Their licenses and the files concerned are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).

@@ -132,8 +132,8 @@ public class FirstPeriodCollateralPolicyTests
         FirstPrincipal(fold, "A").Should().BeGreaterThan(FirstPrincipal(drop, "A"),
             "folding adds the stub period's principal to the first distribution");
 
-        // On STACR 2025-DNA1 this is the entire Class A-1 divergence from Payscen:
-        // Drop/Align give 17,789,097.37, Fold and Payscen both give 20,662,500.00.
+        // On STACR 2025-DNA1 the policy decides Class A-1's first payment:
+        // Drop/Align give 17,789,097.37, Fold gives 20,662,500.00.
     }
 
     [Fact]

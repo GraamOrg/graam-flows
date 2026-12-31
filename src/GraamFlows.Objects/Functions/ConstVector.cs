@@ -1,71 +1,26 @@
-using GraamFlows.Assumptions;
-
 namespace GraamFlows.Objects.Functions;
 
-public class ConstVector : IUnanchoredVector, IAnchoredVector
+/// <summary>A vector with the same value in every month.</summary>
+public class ConstVector : IRateVector
 {
-    private readonly int lastValueAbsT;
-    private readonly double value;
+    private readonly double _value;
 
-    public ConstVector(int anchorAbsT, double value)
+    /// <summary>Creates a vector that reads <paramref name="value" /> in every month.</summary>
+    public ConstVector(double value)
     {
-        AnchorDateAbsT = anchorAbsT;
-        lastValueAbsT = AnchorDateAbsT;
-        this.value = value;
+        _value = value;
     }
 
-    public ConstVector(double value, int anchorAbsT)
-    {
-        AnchorDateAbsT = anchorAbsT;
-        lastValueAbsT = AnchorDateAbsT;
-        this.value = value;
-    }
-
-    public ConstVector(double value, int? anchorAbsT)
-    {
-        AnchorDateAbsT = anchorAbsT.HasValue ? anchorAbsT.Value : 0;
-        lastValueAbsT = AnchorDateAbsT;
-        this.value = value;
-    }
-
-    public ConstVector(double value) : this(value, null)
+    /// <summary>Creates a vector that reads <paramref name="value" /> in every month, before the anchor included.</summary>
+    /// <param name="anchorAbsT">Has no effect; accepted so that all vectors can be created the same way.</param>
+    /// <param name="value">The value.</param>
+    public ConstVector(int anchorAbsT, double value) : this(value)
     {
     }
 
-    public double ValueAtAbsT(int absT)
-    {
-        return value;
-    }
+    /// <inheritdoc />
+    public double ValueAt(int simT, int absT) => _value;
 
-    public int AnchorDateAbsT { get; }
-
-    public IAnchoredVector transform(IFunctionOfFloat func)
-    {
-        return new ConstVector(func.valueAt(value), AnchorDateAbsT);
-    }
-
-    public double ValueAt(int simT, int absT)
-    {
-        return value;
-    }
-
-    public double ValueAtSimT(int simT)
-    {
-        return value;
-    }
-
-    IAnchorableVector IAnchorableVector.transform(IFunctionOfFloat func)
-    {
-        return transform(func);
-    }
-
-    public IAnchorableVector transform(Func<double, double> func)
-    {
-        return new ConstVector(func(value));
-    }
-
-    public int GetLastValueDateAbsT()
-    {
-        return lastValueAbsT;
-    }
+    /// <inheritdoc />
+    public IRateVector Transform(Func<double, double> map) => new ConstVector(map(_value));
 }

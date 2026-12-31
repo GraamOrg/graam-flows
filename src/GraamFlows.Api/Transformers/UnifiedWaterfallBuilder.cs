@@ -1223,7 +1223,7 @@ public static class UnifiedWaterfallBuilder
     /// <summary>
     ///     Builds PayRules from a multi-branch rules array.
     ///     Each rule becomes a separate PayRule with its condition compiled to DSL.
-    ///     Rules are emitted in order - last matching rule wins (Payscen convention).
+    ///     Rules are emitted in order - last matching rule wins.
     ///
     ///     Fallback rules (no <c>When</c>) are guarded with the negation of all prior
     ///     conditions so they only fire when none of the prior conditional rules

@@ -330,13 +330,13 @@ public class AssumptionRangeValidationTests
             + "a census of graam-harmony and graam-web found these are the only values ever sent");
     }
 
-    // ---- PolyPaths string vectors (the Priority-2 shape) ----
+    // ---- vector strings (the Priority-2 shape) ----
 
     [Theory]
     [InlineData("1000")]
     [InlineData("1000R12,6.0")]
     [InlineData("202501,1000R12,6.0")]
-    public void Calculate_PolyPathsStringVectorOutOfRange_IsRejected(string vectorStr)
+    public void Calculate_VectorStringOutOfRange_IsRejected(string vectorStr)
     {
         var assumptions = Sane();
         assumptions.CprVectorStr = vectorStr;
@@ -351,7 +351,7 @@ public class AssumptionRangeValidationTests
     }
 
     [Fact]
-    public void Calculate_PolyPathsStringVectorGoesBadLater_NamesTheOffendingPeriod()
+    public void Calculate_VectorStringGoesBadLater_NamesTheOffendingPeriod()
     {
         var assumptions = Sane();
         // Starts in range and ramps out of it, so only a per-period check catches it.
@@ -368,17 +368,17 @@ public class AssumptionRangeValidationTests
     [InlineData("6.0")]
     [InlineData("1.0R12,6.0")]
     [InlineData("100")]
-    public void Calculate_PolyPathsStringVectorInRange_IsAccepted(string vectorStr)
+    public void Calculate_VectorStringInRange_IsAccepted(string vectorStr)
     {
         var assumptions = Sane();
         assumptions.CprVectorStr = vectorStr;
 
         Calculate(Request(assumptions)).Result.Should().BeOfType<OkObjectResult>(
-            "the legacy PolyPaths shape must keep working — validating it must not amount to banning it");
+            "the vector-string shape must keep working — validating it must not amount to banning it");
     }
 
     [Fact]
-    public void Calculate_UnparseablePolyPathsString_IsRejectedWithTheExpectedFormat()
+    public void Calculate_UnparseableVectorString_IsRejectedWithTheExpectedFormat()
     {
         var assumptions = Sane();
         assumptions.CprVectorStr = "not-a-vector";
@@ -386,7 +386,7 @@ public class AssumptionRangeValidationTests
         var message = RejectionMessage(Calculate(Request(assumptions)),
             because: "an unparseable vector used to surface as a raw parser exception message");
 
-        message.Should().Contain("cprVectorStr").And.Contain("PolyPaths",
+        message.Should().Contain("cprVectorStr").And.Contain("Expected a vector string",
             because: "the message must show the reader what shape was expected");
     }
 
@@ -424,7 +424,7 @@ public class AssumptionRangeValidationTests
     }
 
     [Fact]
-    public void Calculate_TypedVectorPresent_ShadowsThePolyPathsStringEntirely()
+    public void Calculate_TypedVectorPresent_ShadowsTheVectorStringEntirely()
     {
         var assumptions = Sane();
         assumptions.CprVector = new[] { 6.0, 6.0 };

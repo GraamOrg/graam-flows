@@ -1,4 +1,16 @@
-﻿using GraamFlows.Objects.DataObjects;
+﻿// Based on QLNet (https://github.com/amaggiulli/QLNet), src/QLNet/Time/DayCounter.cs,
+// a C# port of QuantLib (https://www.quantlib.org), ql/time/daycounter.hpp.
+// Modified for this project.
+//
+// QLNet:
+//   Copyright (C) 2008-2022 Andrea Maggiulli (a.maggiulli@gmail.com)
+// QuantLib:
+//   Copyright (C) 2000, 2001, 2002, 2003 RiskMap srl
+//   Copyright (C) 2003, 2004, 2005, 2006, 2007 StatPro Italia srl
+//
+// The QLNet and QuantLib licenses are in THIRD_PARTY_NOTICES.
+
+using GraamFlows.Objects.DataObjects;
 
 namespace GraamFlows.Util.Calender;
 

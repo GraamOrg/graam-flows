@@ -83,8 +83,8 @@ public class ComposableStructureTests
         // Collateral WAC (8%) exceeds the bond coupons (5% / 6%), so there is
         // excess spread every period. An XS tranche with
         // CouponType=ResidualInterest, placed last in the interest SEQ, should
-        // sweep whatever interest remains after the coupon classes are paid —
-        // Payscen TrancheAllocator parity. Before this fix the composable path
+        // sweep whatever interest remains after the coupon classes are paid.
+        // Before this fix the composable path
         // paid it balance × coupon = 0 and dropped the excess on the floor.
         var collateral = CreateCollateral(3, 100_000_000, wacPct: 8.0);
         var (deal, cf) = new TestDealBuilder()

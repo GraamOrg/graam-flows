@@ -290,8 +290,8 @@ public class CalcCollateralController : ControllerBase
     ///     defaults - is reported, not carried forward: carrying it would invent a loss timing the
     ///     caller never stated.
     /// </summary>
-    internal static (IAnchorableVector Severity, SeverityResolutionDto Resolution) LossAmountSeverity(
-        IAnchorableVector statedLoss, IEnumerable<PeriodCashflows> firstPass, DateTime projectionDate, int anchorAbsT)
+    internal static (IRateVector Severity, SeverityResolutionDto Resolution) LossAmountSeverity(
+        IRateVector statedLoss, IEnumerable<PeriodCashflows> firstPass, DateTime projectionDate, int anchorAbsT)
     {
         var defaulted = new Dictionary<int, double>();
         foreach (var cf in firstPass)
@@ -325,7 +325,7 @@ public class CalcCollateralController : ControllerBase
     }
 
     /// <summary>The same assumptions with <paramref name="severity" /> in place of their own.</summary>
-    private static IAssetAssumptions WithSeverity(IAssetAssumptions aa, IAnchorableVector severity) =>
+    private static IAssetAssumptions WithSeverity(IAssetAssumptions aa, IRateVector severity) =>
         new AssetAssumptions(
             aa.PrepaymentType, aa.Prepayment,
             aa.DefaultType, aa.DefaultRate, severity,
@@ -351,12 +351,12 @@ public class CalcCollateralController : ControllerBase
         // Resolve each rate as: per-asset vector > per-asset scalar >
         // deal-level vector (already in dealLevel.* if dealDto carried it) >
         // deal-level scalar (also in dealLevel.*). For the fallthrough cases
-        // we just reuse the deal-level IAnchorableVector directly — same
+        // we just reuse the deal-level IRateVector directly — same
         // object the engine would have built without an override.
-        IAnchorableVector ResolveRate(
+        IRateVector ResolveRate(
             double[]? overrideVector,
             double? overrideScalar,
-            IAnchorableVector dealLevelVector,
+            IRateVector dealLevelVector,
             double divisor = 1.0)
         {
             if (overrideVector is { Length: > 0 })
