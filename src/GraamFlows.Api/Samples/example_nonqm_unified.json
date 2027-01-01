@@ -1,97 +1,86 @@
 {
   "$schema": "../Schemas/deal.schema.json",
-  "dealName": "NQM1804",
+  "dealName": "EXAMPLE-NONQM",
   "dealType": "Sequential",
-  "issuer": "NQM Issuer",
-  "trustee": "US Bank",
+  "issuer": "Example Issuer",
+  "trustee": "Example Trustee",
   "interestTreatment": "Collateral",
-  "balanceAtIssuance": 354493121.00,
-  "_note": "This is the unified waterfall format - no classGroups needed. All cashflow distribution is explicit in the steps array. Subordination is inferred from WRITEDOWN step order.",
+  "balanceAtIssuance": 300000000.0,
+  "_note": "A made-up deal: its balances, coupons, dates, tests and fees belong to no real transaction. It shows the unified waterfall format, where every step is in the steps array and no classGroups are needed. X takes the interest left after the other classes.",
   "tranches": [
     {
       "trancheName": "A1",
-      "originalBalance": 243005000,
+      "originalBalance": 210000000,
       "couponType": "Formula",
-      "couponFormula": "MIN(4.006, eff_wac)",
-      "legalMaturityDate": "2048-10-26",
-      "firstPayDate": "2018-10-25",
+      "couponFormula": "MIN(5.250, net_wac)",
+      "legalMaturityDate": "2064-06-25",
+      "firstPayDate": "2024-06-25",
       "dayCount": "30/360",
       "payDelay": 24,
       "trancheType": "Offered"
     },
     {
       "trancheName": "A2",
-      "originalBalance": 34385000,
+      "originalBalance": 24000000,
       "couponType": "Formula",
-      "couponFormula": "MIN(4.108, eff_wac)",
-      "legalMaturityDate": "2048-10-26",
-      "firstPayDate": "2018-10-25",
+      "couponFormula": "MIN(5.500, net_wac)",
+      "legalMaturityDate": "2064-06-25",
+      "firstPayDate": "2024-06-25",
       "dayCount": "30/360",
       "payDelay": 24,
       "trancheType": "Offered"
     },
     {
       "trancheName": "A3",
-      "originalBalance": 26056000,
+      "originalBalance": 30000000,
       "couponType": "Formula",
-      "couponFormula": "MIN(4.210, eff_wac)",
-      "legalMaturityDate": "2048-10-26",
-      "firstPayDate": "2018-10-25",
+      "couponFormula": "MIN(5.750, net_wac)",
+      "legalMaturityDate": "2064-06-25",
+      "firstPayDate": "2024-06-25",
       "dayCount": "30/360",
       "payDelay": 24,
       "trancheType": "Offered"
     },
     {
       "trancheName": "M1",
-      "originalBalance": 18079000,
+      "originalBalance": 15000000,
       "couponType": "Formula",
-      "couponFormula": "MIN(4.716, eff_wac)",
-      "legalMaturityDate": "2048-10-26",
-      "firstPayDate": "2018-10-25",
-      "dayCount": "30/360",
-      "payDelay": 24,
-      "trancheType": "Offered"
-    },
-    {
-      "trancheName": "M2",
-      "originalBalance": 3013000,
-      "couponType": "Formula",
-      "couponFormula": "MIN(4.916, eff_wac)",
-      "legalMaturityDate": "2048-10-26",
-      "firstPayDate": "2018-10-25",
+      "couponFormula": "MIN(6.250, net_wac)",
+      "legalMaturityDate": "2064-06-25",
+      "firstPayDate": "2024-06-25",
       "dayCount": "30/360",
       "payDelay": 24,
       "trancheType": "Offered"
     },
     {
       "trancheName": "B1",
-      "originalBalance": 10280000,
+      "originalBalance": 9000000,
       "couponType": "Formula",
-      "couponFormula": "MIN(5.415, eff_wac)",
-      "legalMaturityDate": "2048-10-26",
-      "firstPayDate": "2018-10-25",
+      "couponFormula": "MIN(7.000, net_wac)",
+      "legalMaturityDate": "2064-06-25",
+      "firstPayDate": "2024-06-25",
       "dayCount": "30/360",
       "payDelay": 24,
       "trancheType": "Offered"
     },
     {
       "trancheName": "B2",
-      "originalBalance": 5000000,
+      "originalBalance": 7500000,
       "couponType": "Formula",
-      "couponFormula": "eff_wac",
-      "legalMaturityDate": "2048-10-26",
-      "firstPayDate": "2018-10-25",
+      "couponFormula": "net_wac",
+      "legalMaturityDate": "2064-06-25",
+      "firstPayDate": "2024-06-25",
       "dayCount": "30/360",
       "payDelay": 24,
       "trancheType": "Offered"
     },
     {
       "trancheName": "B3",
-      "originalBalance": 14675121,
+      "originalBalance": 4500000,
       "couponType": "Formula",
-      "couponFormula": "eff_wac",
-      "legalMaturityDate": "2048-10-26",
-      "firstPayDate": "2018-10-25",
+      "couponFormula": "net_wac",
+      "legalMaturityDate": "2064-06-25",
+      "firstPayDate": "2024-06-25",
       "dayCount": "30/360",
       "payDelay": 24,
       "trancheType": "Offered"
@@ -99,12 +88,12 @@
     {
       "trancheName": "X",
       "originalBalance": 0,
-      "couponType": "ResidualInterest",
-      "legalMaturityDate": "2048-10-26",
-      "firstPayDate": "2018-10-25",
+      "couponType": "ExcessInterest",
+      "legalMaturityDate": "2064-06-25",
+      "firstPayDate": "2024-06-25",
       "dayCount": "30/360",
       "payDelay": 24,
-      "trancheType": "CapFundsReserve",
+      "trancheType": "Offered",
       "cashflowType": "IO"
     },
     {
@@ -112,8 +101,8 @@
       "originalBalance": 0,
       "couponType": "Fixed",
       "fixedCoupon": 0,
-      "legalMaturityDate": "2048-10-26",
-      "firstPayDate": "2018-10-25",
+      "legalMaturityDate": "2064-06-25",
+      "firstPayDate": "2024-06-25",
       "dayCount": "30/360",
       "payDelay": 24,
       "trancheType": "ResidualInterest"
@@ -122,40 +111,40 @@
   "triggers": [
     {
       "triggerName": "CleanUp",
-      "description": "Clean Up Call at 30%",
+      "description": "Clean-up call at 10% of the original balance",
       "triggerType": "COLLATERAL_VALUE",
-      "triggerParam": "30",
+      "triggerParam": "10",
       "isMandatory": false,
       "possibleValues": "Y,N,*",
       "groupNum": "1"
     },
     {
       "triggerName": "Optional Termination",
-      "description": "Optional Termination",
+      "description": "Optional redemption from the third anniversary",
       "triggerType": "DATE_TERMINATION",
-      "triggerParam": "2020-11-01",
+      "triggerParam": "2027-05-01",
       "isMandatory": false,
       "possibleValues": "Y,N,*",
       "groupNum": "1"
     },
     {
       "triggerName": "CreditEnhancementTest",
-      "description": "Credit Enhancement Trigger Event (p.105) - CE falls below 50% of original",
+      "description": "Fails when A1's credit enhancement is below 40% of what it was at closing",
       "triggerType": "CREDIT_ENHANCEMENT",
-      "triggerParam": "50",
+      "triggerParam": "40",
       "triggerParam2": "A1",
       "groupNum": "1"
     },
     {
       "triggerName": "CumNetLossTest",
-      "description": "Cumulative Net Loss Test (p.105)",
+      "description": "Cumulative net loss against a stepped schedule",
       "triggerType": "FORMULA_CONDITION",
       "triggerFormula": "ccl / ib + VAR('cum_loss_pct') < VAR('CumNetLossSchedule')",
       "groupNum": "1"
     },
     {
       "triggerName": "DelinquencyTest",
-      "description": "Delinquency Test (p.105-106)",
+      "description": "Serious delinquency against a stepped schedule",
       "triggerType": "DELINQ_TRIGGER_SUB_1",
       "triggerParam": "DelinqTest",
       "groupNum": "1"
@@ -167,15 +156,39 @@
         "type": "INTEREST",
         "structure": {
           "type": "SEQ",
-          "tranches": [
-            "A1",
-            "A2",
-            "A3",
-            "M1",
-            "M2",
-            "B1",
-            "B2",
-            "B3"
+          "children": [
+            {
+              "type": "SINGLE",
+              "tranche": "A1"
+            },
+            {
+              "type": "SINGLE",
+              "tranche": "A2"
+            },
+            {
+              "type": "SINGLE",
+              "tranche": "A3"
+            },
+            {
+              "type": "SINGLE",
+              "tranche": "M1"
+            },
+            {
+              "type": "SINGLE",
+              "tranche": "B1"
+            },
+            {
+              "type": "SINGLE",
+              "tranche": "B2"
+            },
+            {
+              "type": "SINGLE",
+              "tranche": "B3"
+            },
+            {
+              "type": "SINGLE",
+              "tranche": "X"
+            }
           ]
         }
       },
@@ -196,10 +209,6 @@
             {
               "type": "SINGLE",
               "tranche": "M1"
-            },
-            {
-              "type": "SINGLE",
-              "tranche": "M2"
             },
             {
               "type": "SINGLE",
@@ -243,10 +252,6 @@
               },
               {
                 "type": "SINGLE",
-                "tranche": "M2"
-              },
-              {
-                "type": "SINGLE",
                 "tranche": "B1"
               },
               {
@@ -279,7 +284,6 @@
             "B3",
             "B2",
             "B1",
-            "M2",
             "M1",
             "A3",
             "A2",
@@ -303,58 +307,42 @@
     {
       "variableName": "CumNetLossSchedule",
       "groupNum": 1,
-      "beginDate": "2018-12-01",
-      "endDate": "2019-11-30",
-      "value": 0.02,
-      "description": "Cum default test (p. 105)"
+      "beginDate": "2024-06-01",
+      "endDate": "2026-05-31",
+      "value": 0.01,
+      "description": "Cumulative net loss limit, years 1-2"
     },
     {
       "variableName": "CumNetLossSchedule",
       "groupNum": 1,
-      "beginDate": "2019-12-01",
-      "endDate": "2020-11-30",
-      "value": 0.03,
-      "description": "Cum default test (p. 105)"
+      "beginDate": "2026-06-01",
+      "endDate": "2029-05-31",
+      "value": 0.04,
+      "description": "Cumulative net loss limit, years 3-5"
     },
     {
       "variableName": "CumNetLossSchedule",
       "groupNum": 1,
-      "beginDate": "2020-12-01",
-      "endDate": "2022-11-30",
-      "value": 0.055,
-      "description": "Cum default test (p. 105)"
-    },
-    {
-      "variableName": "CumNetLossSchedule",
-      "groupNum": 1,
-      "beginDate": "2022-12-01",
-      "endDate": "2100-11-30",
-      "value": 0.10,
-      "description": "Cum default test (p. 105)"
+      "beginDate": "2029-06-01",
+      "endDate": "2100-05-31",
+      "value": 0.08,
+      "description": "Cumulative net loss limit, after year 5"
     },
     {
       "variableName": "DelinqTest",
       "groupNum": 1,
-      "beginDate": "2018-12-01",
-      "endDate": "2021-11-30",
-      "value": 0.20,
-      "description": "Delinquency Test (p. 106)"
+      "beginDate": "2024-06-01",
+      "endDate": "2027-05-31",
+      "value": 0.15,
+      "description": "Delinquency limit, years 1-3"
     },
     {
       "variableName": "DelinqTest",
       "groupNum": 1,
-      "beginDate": "2021-12-01",
-      "endDate": "2023-11-30",
-      "value": 0.25,
-      "description": "Delinquency Test (p. 106)"
-    },
-    {
-      "variableName": "DelinqTest",
-      "groupNum": 1,
-      "beginDate": "2023-12-01",
-      "endDate": "2100-11-30",
-      "value": 0.30,
-      "description": "Delinquency Test (p. 106)"
+      "beginDate": "2027-06-01",
+      "endDate": "2100-05-31",
+      "value": 0.24,
+      "description": "Delinquency limit, after year 3"
     }
   ],
   "variables": [
@@ -368,14 +356,14 @@
   "expenses": [
     {
       "expenseName": "TrusteeFee",
-      "description": "Trustee Fee",
-      "formula": "1250",
+      "description": "Trustee fee, a flat monthly amount",
+      "formula": "1000",
       "groupNum": 1
     },
     {
       "expenseName": "MasterServicingFee",
-      "description": "Master Servicing Fee (p. 25)",
-      "formula": "MAX(3500, begin_balance * .00029 / 12)",
+      "description": "Master servicing fee with a monthly minimum",
+      "formula": "MAX(2000, begin_balance * .0002 / 12)",
       "groupNum": 1
     }
   ]

@@ -10,7 +10,7 @@ namespace GraamFlows.Tests.Unit.Api;
 /// <summary>
 ///     ABS describes prepayments only, so it pairs with any default convention. The scalar ABS path
 ///     used to hard-code CDR, which ran ABS + MDR and ABS + ORIGMDR as CDR while the per-period
-///     arrays paired them correctly. And the PolyPaths strings run CPR/CDR whatever is declared, so
+///     arrays paired them correctly. And the vector strings run CPR/CDR whatever is declared, so
 ///     any other declared type there is refused rather than silently run as CPR/CDR.
 /// </summary>
 public class AbsDefaultTypePairingTests
@@ -95,7 +95,7 @@ public class AbsDefaultTypePairingTests
     [InlineData("SMM", "CDR", "prepaymentType")]
     [InlineData("CPR", "MDR", "defaultType")]
     [InlineData("CPR", "ORIGMDR", "defaultType")]
-    public void PolyPaths_Strings_With_Any_Other_Type_Are_Refused_Not_Run_As_Cpr_Cdr(
+    public void Vector_Strings_With_Any_Other_Type_Are_Refused_Not_Run_As_Cpr_Cdr(
         string prepaymentType, string defaultType, string field)
     {
         var request = Request(prepaymentType, defaultType);
@@ -107,7 +107,7 @@ public class AbsDefaultTypePairingTests
     }
 
     [Fact]
-    public void PolyPaths_Strings_With_Cpr_And_Cdr_Still_Run()
+    public void Vector_Strings_With_Cpr_And_Cdr_Still_Run()
     {
         var request = Request("CPR", "CDR");
         request.Assumptions.CprVectorStr = "1.0R12,6.0";

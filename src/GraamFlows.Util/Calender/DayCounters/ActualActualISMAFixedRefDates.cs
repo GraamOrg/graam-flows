@@ -1,4 +1,16 @@
-﻿namespace GraamFlows.Util.Calender.DayCounters;
+﻿// Based on QLNet (https://github.com/amaggiulli/QLNet), src/QLNet/Time/DayCounters/ActualActual.cs,
+// a C# port of QuantLib (https://www.quantlib.org), ql/time/daycounters/actualactual.hpp and ql/time/daycounters/actualactual.cpp.
+// Modified for this project.
+//
+// QLNet:
+//   Copyright (C) 2008 Siarhei Novik (snovik@gmail.com)
+//   Copyright (C) 2008-2022 Andrea Maggiulli (a.maggiulli@gmail.com)
+// QuantLib:
+//   Copyright (C) 2000, 2001, 2002, 2003 RiskMap srl
+//
+// The QLNet and QuantLib licenses are in THIRD_PARTY_NOTICES.
+
+namespace GraamFlows.Util.Calender.DayCounters;
 
 public class ActualActualISMAFixedRefDates : ActualActualISMA
 {

@@ -6,12 +6,12 @@ namespace GraamFlows.Objects.DataObjects;
 public interface IAssetAssumptions
 {
     PrepaymentTypeEnum PrepaymentType { get; }
-    IAnchorableVector Prepayment { get; }
+    IRateVector Prepayment { get; }
 
     DefaultTypeEnum DefaultType { get; }
-    IAnchorableVector DefaultRate { get; }
+    IRateVector DefaultRate { get; }
 
-    IAnchorableVector Severity { get; }
+    IRateVector Severity { get; }
 
     /// <summary>
     ///     Recovery lag in months: recoveries on a period-t default are placed at
@@ -20,15 +20,15 @@ public interface IAssetAssumptions
     /// </summary>
     int RecoveryLag { get; }
 
-    IAnchorableVector DelinqRate { get; }
+    IRateVector DelinqRate { get; }
     DelinqRateTypeEnum DelinqRateType { get; }
 
-    IAnchorableVector DelinqAdvPctPrin { get; }
-    IAnchorableVector DelinqAdvPctInt { get; }
+    IRateVector DelinqAdvPctPrin { get; }
+    IRateVector DelinqAdvPctInt { get; }
 
-    IAnchorableVector ForbearanceRecoveryPrepay { get; }
-    IAnchorableVector ForbearanceRecoveryDefault { get; }
-    IAnchorableVector ForbearanceRecoveryMaturity { get; }
+    IRateVector ForbearanceRecoveryPrepay { get; }
+    IRateVector ForbearanceRecoveryDefault { get; }
+    IRateVector ForbearanceRecoveryMaturity { get; }
 }
 
 public interface IYieldCurveAssumptions

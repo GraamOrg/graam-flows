@@ -422,7 +422,7 @@ public class AssumptionsDto
     public double[]? DelinquencyVector { get; set; }
     public double[]? AdvancingVector { get; set; }
 
-    // PolyPaths format strings (legacy) — "6.0", "1.0R12,6.0", "6.0/12", "202301,1.0R12,6.0"
+    // Vector strings — "6.0", "1.0R12,6.0", "6.0/12", "202301,1.0R12,6.0"
     // Used only if the array version above is not provided.
     public string? CprVectorStr { get; set; }
     public string? CdrVectorStr { get; set; }

@@ -147,10 +147,9 @@ public class DynamicClass : IPayable
         {
             var cf = dynTran.GetCashflow(cfDate);
             // ExcessInterest (XS / monthly excess cashflow) sweeps whatever
-            // interest is left after the coupon-bearing classes are paid — Payscen
-            // TrancheAllocator parity (CalculateTrancheInterest: `interest =
-            // availableInterest`). Its coupon is 0, so balance × coupon would
-            // otherwise pay it nothing.
+            // interest is left after the coupon-bearing classes are paid: its
+            // interest is all of the available interest. Its coupon is 0, so
+            // balance × coupon would otherwise pay it nothing.
             // A Modification Loss Amount allocated against this tranche's Interest Accrual
             // Amount reduces what it is DUE this period (agency CRT: amounts allocated in the
             // sixth, seventh, tenth or twelfth priority "will result in a corresponding

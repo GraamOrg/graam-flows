@@ -179,7 +179,7 @@ public class PsaPrepaymentTests
     }
 
     [Fact]
-    public void Psa_With_PolyPaths_Strings_Is_Refused()
+    public void Psa_With_Vector_Strings_Is_Refused()
     {
         var request = Request("PSA", 100, NewLoan());
         request.Assumptions.CprVectorStr = "100";

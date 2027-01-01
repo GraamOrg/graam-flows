@@ -7,6 +7,10 @@
     <ItemGroup>
         <InternalsVisibleTo Include="GraamFlows.Tests"/>
     </ItemGroup>
+    <!-- The licenses of the code this is based on travel with the published engine (and so the image). -->
+    <ItemGroup>
+        <None Include="..\..\THIRD_PARTY_NOTICES" Link="THIRD_PARTY_NOTICES" CopyToPublishDirectory="PreserveNewest"/>
+    </ItemGroup>
     <ItemGroup>
         <PackageReference Include="Swashbuckle.AspNetCore" Version="6.5.0"/>
     </ItemGroup>

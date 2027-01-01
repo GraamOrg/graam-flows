@@ -159,11 +159,11 @@ public class DealLevelAssumptions : IAssumptionMill
         string cdrStr, string sevStr,
         string delinqStr, string advStr)
     {
-        var vpr = PolyPathsVectorLanguageParser.parseAnchorableVector(vprStr, 0, null, anchorAbsT);
-        var cdr = PolyPathsVectorLanguageParser.parseAnchorableVector(cdrStr, 0, null, anchorAbsT);
-        var sev = PolyPathsVectorLanguageParser.parseAnchorableVector(sevStr, 0, null, anchorAbsT);
-        var delinq = PolyPathsVectorLanguageParser.parseAnchorableVector(delinqStr, 0, null, anchorAbsT);
-        var adv = PolyPathsVectorLanguageParser.parseAnchorableVector(advStr, 0, null, anchorAbsT);
+        var vpr = VectorStringParser.Parse(vprStr, anchorAbsT);
+        var cdr = VectorStringParser.Parse(cdrStr, anchorAbsT);
+        var sev = VectorStringParser.Parse(sevStr, anchorAbsT);
+        var delinq = VectorStringParser.Parse(delinqStr, anchorAbsT);
+        var adv = VectorStringParser.Parse(advStr, anchorAbsT);
         var assetAssumps = new AssetAssumptions(PrepaymentTypeEnum.CPR, vpr,
             DefaultTypeEnum.CDR, cdr, sev,
             DelinqRateTypeEnum.PctCurrBal, delinq,

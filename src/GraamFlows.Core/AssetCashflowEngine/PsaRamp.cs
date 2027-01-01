@@ -46,7 +46,7 @@ public static class PsaRamp
     ///     The monthly prepayment hazard in each projection row for an asset whose age in row 0 is
     ///     <paramref name="firstRowAge" />, de-annualized the way a CPR is.
     /// </summary>
-    public static double[] MonthlyHazards(IAnchorableVector? speed, int maxPeriods, int startTime, int firstRowAge)
+    public static double[] MonthlyHazards(IRateVector? speed, int maxPeriods, int startTime, int firstRowAge)
     {
         var result = new double[maxPeriods];
         for (var row = 0; row < maxPeriods; row++)

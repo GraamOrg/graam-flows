@@ -1,4 +1,23 @@
-﻿namespace GraamFlows.Util.Calender.Calendars;
+﻿// Based on QLNet (https://github.com/amaggiulli/QLNet), src/QLNet/Time/Calendars/UnitedStates.cs,
+// a C# port of QuantLib (https://www.quantlib.org), ql/time/calendars/unitedstates.hpp and ql/time/calendars/unitedstates.cpp.
+// Modified for this project.
+//
+// QLNet:
+//   Copyright (C) 2008 Siarhei Novik (snovik@gmail.com)
+//   Copyright (C) 2008-2024 Andrea Maggiulli (a.maggiulli@gmail.com)
+// QuantLib:
+//   Copyright (C) 2000, 2001, 2002, 2003 RiskMap srl
+//   Copyright (C) 2003, 2004, 2005, 2006 StatPro Italia srl
+//   Copyright (C) 2004 Ferdinando Ametrano
+//   Copyright (C) 2017 Peter Caspers
+//   Copyright (C) 2017 Oleg Kulkov
+//   Copyright (C) 2023 Skandinaviska Enskilda Banken AB (publ)
+//   Copyright (C) 2004, 2005 Ferdinando Ametrano
+//   Copyright (C) 2024 Dirk Eddelbuettel
+//
+// The QLNet and QuantLib licenses are in THIRD_PARTY_NOTICES.
+
+namespace GraamFlows.Util.Calender.Calendars;
 
 public class UnitedStates : Calendar
 {

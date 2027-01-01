@@ -1,4 +1,16 @@
-﻿namespace GraamFlows.Objects.TypeEnum;
+﻿// Based on QLNet (https://github.com/amaggiulli/QLNet), src/QLNet/Types.cs,
+// a C# port of QuantLib (https://www.quantlib.org), ql/compounding.hpp.
+// Modified for this project.
+//
+// QLNet:
+//   Copyright (C) 2008 Siarhei Novik (snovik@gmail.com)
+//   Copyright (C) 2008-2017 Andrea Maggiulli (a.maggiulli@gmail.com)
+// QuantLib:
+//   Copyright (C) 2004, 2005, 2006, 2007 Ferdinando Ametrano
+//
+// The QLNet and QuantLib licenses are in THIRD_PARTY_NOTICES.
+
+namespace GraamFlows.Objects.TypeEnum;
 
 public enum CompoundingTypeEnum
 {

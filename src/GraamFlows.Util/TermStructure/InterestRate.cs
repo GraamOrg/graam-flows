@@ -1,4 +1,15 @@
-﻿using GraamFlows.Objects.DataObjects;
+﻿// Based on QLNet (https://github.com/amaggiulli/QLNet), src/QLNet/InterestRate.cs,
+// a C# port of QuantLib (https://www.quantlib.org), ql/interestrate.hpp and ql/interestrate.cpp.
+// Modified for this project.
+//
+// QLNet:
+//   Copyright (C) 2008 Siarhei Novik (snovik@gmail.com)
+// QuantLib:
+//   Copyright (C) 2004 Ferdinando Ametrano
+//
+// The QLNet and QuantLib licenses are in THIRD_PARTY_NOTICES.
+
+using GraamFlows.Objects.DataObjects;
 using GraamFlows.Objects.TypeEnum;
 using GraamFlows.Util.Calender;
 

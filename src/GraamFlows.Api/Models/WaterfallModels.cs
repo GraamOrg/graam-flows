@@ -860,7 +860,7 @@ public class ReserveAccountConfigDto
         if (TargetPct is not { } targetPct)
             return null;
 
-        // "PoolBalance" is the same base under the name a CDI script gives it.
+        // "PoolBalance" is accepted as another name for the current pool balance.
         var targetBase = TargetBase is "PoolBalance" ? "CurrentPoolBalance" : TargetBase ?? "CutoffPoolBalance";
         var cutoff = CutoffPoolBalance is > 0 ? CutoffPoolBalance.Value : balanceAtIssuance ?? 0;
         if (targetBase == "CutoffPoolBalance" && cutoff <= 0)
