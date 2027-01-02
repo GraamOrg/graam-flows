@@ -119,6 +119,39 @@ public class TrancheWalTests
         balanceWal!.Value.Should().BePositive();
         wal.Should().NotBe(balanceWal);
     }
+
+    /// <summary>A balance that grows from 100 to 110 before it is paid off: half at 2yr, half at 3yr.</summary>
+    private static List<TrancheCashflowDto> Accreting() => new()
+    {
+        new() { CashflowDate = new DateTime(2026, 4, 14), BeginBalance = 100, Balance = 110 },
+        new() { CashflowDate = new DateTime(2027, 4, 14), BeginBalance = 110, Balance = 55, ScheduledPrincipal = 55 },
+        new() { CashflowDate = new DateTime(2028, 4, 14), BeginBalance = 55, Balance = 0, ScheduledPrincipal = 55 },
+    };
+
+    [Fact]
+    public void NetReductionWalCountsNoReductionWhereTheBalanceGrows()
+    {
+        // (55*2 + 55*3) / 110. The balance WAL nets the growth off: (-10*1 + 55*2 + 55*3) / 100.
+        TrancheWal.NetReduction(Accreting(), Settle)!.Value.Should().BeApproximately(2.5, 1e-9);
+        TrancheWal.Compute(Accreting(), Settle, isIo: false).BalanceWal!.Value.Should().BeApproximately(2.65, 1e-9);
+    }
+
+    [Theory]
+    [InlineData(2025, 4, 14)]
+    [InlineData(2026, 4, 15)]
+    public void NetReductionWalIsTheBalanceWalOfABalanceThatNeverGrows(int y, int m, int d)
+    {
+        var settle = new DateTime(y, m, d);
+        TrancheWal.NetReduction(Level(), settle)!.Value.Should()
+            .BeApproximately(TrancheWal.Compute(Level(), settle, isIo: false).BalanceWal!.Value, 1e-12);
+    }
+
+    [Fact]
+    public void NetReductionWalIsNullWhenTheBalanceNeverFalls()
+    {
+        TrancheWal.NetReduction(new List<TrancheCashflowDto>(), Settle).Should().BeNull();
+        TrancheWal.NetReduction(Accreting().Take(1), Settle).Should().BeNull();
+    }
 }
 
 /// <summary>
@@ -170,6 +203,7 @@ public class TrancheWalWiringTests
         computed.Should().Be(built,
             $"{path} builds {built} TrancheSummaryDto but calls TrancheWal.Compute {computed} " +
             "times — a summary without a WAL reports 0.0, which reads as a real answer");
+        (src.Split("TrancheWal.NetReduction").Length - 1).Should().Be(built);
     }
 
     [Fact]

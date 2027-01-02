@@ -587,6 +587,7 @@ public class WaterfallRunner
             {
                 Wal = wal,
                 BalanceWal = balanceWal,
+                NetReductionWal = TrancheWal.NetReduction(cashflowList, settleDate),
                 TotalPrincipal = cashflowList.Sum(c => c.ScheduledPrincipal + c.UnscheduledPrincipal),
                 TotalInterest = cashflowList.Sum(c => c.Interest),
                 TotalExpense = cashflowList.Sum(c => c.Expense),
@@ -644,6 +645,7 @@ public class WaterfallRunner
                 {
                     Wal = wal,
                     BalanceWal = balanceWal,
+                    NetReductionWal = TrancheWal.NetReduction(cashflowList, settleDate),
                     TotalPrincipal = cashflowList.Sum(c => c.ScheduledPrincipal + c.UnscheduledPrincipal),
                     TotalInterest = cashflowList.Sum(c => c.Interest),
                     TotalExpense = cashflowList.Sum(c => c.Expense),

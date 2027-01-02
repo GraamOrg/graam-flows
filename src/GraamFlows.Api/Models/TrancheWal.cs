@@ -42,21 +42,7 @@ public static class TrancheWal
     public static (double? Wal, double? BalanceWal) Compute(
         IEnumerable<TrancheCashflowDto> cashflows, DateTime settleDate, bool isIo)
     {
-        var rows = new List<ICashflow>();
-        foreach (var cf in cashflows)
-            rows.Add(new CashflowImpl
-            {
-                CashflowDate = cf.CashflowDate,
-                Interest = cf.Interest,
-                Principal = cf.ScheduledPrincipal + cf.UnscheduledPrincipal,
-                Balance = cf.Balance,
-                // The DTO already carries the opening balance per period, so the balance
-                // change an IO WAL needs is present without re-deriving it from the previous
-                // row — which would go wrong on the first period, where there is none.
-                PrevBalance = cf.BeginBalance,
-                Cashflow = cf.Interest + cf.ScheduledPrincipal + cf.UnscheduledPrincipal
-            });
-
+        var rows = Rows(cashflows);
         if (rows.Count == 0)
             return (null, null);
 
@@ -83,5 +69,39 @@ public static class TrancheWal
         return (
             walTotal < .01 ? null : calc.WeightedAverageLife(),
             balanceTotal < .01 ? null : calc.BalanceWeightedAverageLife());
+    }
+
+    /// <summary>
+    ///     The average life of the class's net balance reductions
+    ///     (<c>Cashflow.NetReductionWeightedAverageLife()</c>), or <c>null</c> when it never falls.
+    /// </summary>
+    public static double? NetReduction(IEnumerable<TrancheCashflowDto> cashflows, DateTime settleDate)
+    {
+        var rows = Rows(cashflows);
+        var falls = rows.Where(r => r.CashflowDate >= settleDate).Sum(r => Math.Max(0, r.PrevBalance - r.Balance));
+        if (falls < .01)
+            return null;
+
+        var stream = new CashflowStreamImpl { Cashflows = rows, SettleDate = settleDate, Balance = rows[0].PrevBalance };
+        return new CashflowCalculator(stream, null).NetReductionWeightedAverageLife();
+    }
+
+    private static List<ICashflow> Rows(IEnumerable<TrancheCashflowDto> cashflows)
+    {
+        var rows = new List<ICashflow>();
+        foreach (var cf in cashflows)
+            rows.Add(new CashflowImpl
+            {
+                CashflowDate = cf.CashflowDate,
+                Interest = cf.Interest,
+                Principal = cf.ScheduledPrincipal + cf.UnscheduledPrincipal,
+                Balance = cf.Balance,
+                // The DTO already carries the opening balance per period, so the balance
+                // change an IO WAL needs is present without re-deriving it from the previous
+                // row — which would go wrong on the first period, where there is none.
+                PrevBalance = cf.BeginBalance,
+                Cashflow = cf.Interest + cf.ScheduledPrincipal + cf.UnscheduledPrincipal
+            });
+        return rows;
     }
 }

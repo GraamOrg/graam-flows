@@ -45,7 +45,7 @@ public sealed class RunFile
     /// <summary>The <c>POST /api/Waterfall</c> body every scenario shares, without collateral cashflows.</summary>
     public JsonObject Waterfall { get; set; } = new();
 
-    /// <summary>The tranche-summary WAL field the figures are stated in: <c>balanceWal</c> (default) or <c>wal</c>.</summary>
+    /// <summary>The tranche-summary WAL field the figures are stated in: <c>balanceWal</c> (default), <c>wal</c> or <c>netReductionWal</c>.</summary>
     public string? WalField { get; set; }
 
     /// <summary>The tolerance, in years, a published WAL is scored at when the command line states none.</summary>

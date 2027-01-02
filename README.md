@@ -182,6 +182,10 @@ dotnet run --project src/GraamFlows.Cli -- wal-tests path/to/run.json
 dotnet run --project src/GraamFlows.Cli -- run path/to/run.json --scenario "walToMaturity 25 CPY"
 ```
 
+`walField` names the tranche-summary WAL the figures are stated in: `balanceWal` (the default: balance
+changes, a rise netted off), `netReductionWal` (falls in the balance only, as agency REMIC supplements
+define it for classes that accrete) or `wal` (principal paid).
+
 `collateralSubgroups` (top level, or per scenario to replace it) maps each subgroup to its group,
 `{"2A": "2"}`, for a deal that pays a group by subgroup (`SUBGROUP_SPLIT`): a collateral row
 projected under subgroup `2A` is posted as a row of group `2` stating `subgroup: "2A"`, before any
