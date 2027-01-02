@@ -50,12 +50,12 @@ public class ArmResetCapsTests
     }
 
     internal static CalcCollateralResponse Run(AssetDto asset, List<double[]> curve, string prepaymentType = "CPR",
-        double cpr = 0)
+        double cpr = 0, DateTime? projectionDate = null)
     {
         var request = new CalcCollateralRequest
         {
             Assets = new List<AssetDto> { asset },
-            ProjectionDate = ProjDate,
+            ProjectionDate = projectionDate ?? ProjDate,
             Assumptions = new AssumptionsDto
             {
                 Cpr = cpr, Cdr = 0, Severity = 0, Delinquency = 0, Advancing = 100,
