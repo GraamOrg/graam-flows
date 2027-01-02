@@ -282,8 +282,9 @@ public static class Amortizer
                 balance = cashflowBalance;
             }
 
-            // Calculate initial scheduled payment
-            if (ioTerm > 0 && age <= ioTerm)
+            // Calculate initial scheduled payment. `age` is the payments already made, so at
+            // age == ioTerm the interest-only period has ended and the next payment amortizes.
+            if (ioTerm > 0 && age < ioTerm)
                 scheduledPayment = Math.Round(balance * rate * 100.0) / 100.0;
             else if (debtService > 0)
                 scheduledPayment = debtService;
@@ -302,7 +303,10 @@ public static class Amortizer
                     ? Math.Round(AmortizingPayment(balance, rate,
                         RemainingPeriods(balloonAmortTerm - Math.Max(0, age - ioTerm), monthsPerPeriod)) * 100.0) / 100.0
                     : Math.Round(
-                        AmortizingPayment(amortBalance, rate, RemainingPeriods(term, monthsPerPeriod)) * 100.0) / 100.0;
+                        // Nothing is repaid in an interest-only period: the original balance amortizes
+                        // over the months after it.
+                        AmortizingPayment(amortBalance, rate,
+                            RemainingPeriods(ioTerm > 0 && ioTerm < term ? term - ioTerm : term, monthsPerPeriod)) * 100.0) / 100.0;
             }
 
             for (var absT = startTime; absT <= endTime; absT++)
@@ -364,10 +368,15 @@ public static class Amortizer
                     {
                         if (currentAdjustmentPeriod == -1)
                         {
+                            // `age - 1` is the payments made before this row: the first
+                            // initialAdjustmentPeriod of them are at the initial rate, then each
+                            // adjustmentPeriod at one rate. Both counts run on it, so a loan that starts
+                            // past its first reset resets in the months it would have, run from its
+                            // first payment. Starting ON a later reset, its stated rate is the new one.
                             firstResetAhead = age - 1 <= initialAdjustmentPeriod;
                             currentAdjustmentPeriod = firstResetAhead
                                 ? initialAdjustmentPeriod - (age - 1)
-                                : adjustmentPeriod - (age - initialAdjustmentPeriod) % adjustmentPeriod;
+                                : adjustmentPeriod - (age - 1 - initialAdjustmentPeriod) % adjustmentPeriod;
                         }
 
                         // An asset paid to its payment dates is fixed for each interest period: its
@@ -383,10 +392,11 @@ public static class Amortizer
 
                             var prevRate = annRatePct;
                             // The index is read the stated lookback before the reset; unstated, the
-                            // previous row's (and none on the first row), as before the field.
+                            // previous row's. The curve starts at the first row, so a reset there
+                            // reads the first row's.
                             var lookbackRows = rawIndexLookbackRows[assetIndex];
                             var indexRate = lookbackRows < 0
-                                ? (marketRates != null && period > 0 ? marketRates[period - 1] : 0)
+                                ? (marketRates != null ? marketRates[Math.Max(period - 1, 0)] : 0)
                                 : (marketRates != null ? marketRates[Math.Max(period - lookbackRows, 0)] : 0);
                             var mortgageRate = rawIndexMargin[assetIndex] + indexRate;
 
