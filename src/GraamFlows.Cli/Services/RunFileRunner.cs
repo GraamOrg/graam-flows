@@ -21,7 +21,12 @@ public sealed class RunFileOutcome
     {
         if (!Waterfall.Summary.TranchesSummary.TryGetValue(tranche, out var summary))
             return null;
-        return string.Equals(walField, "wal", StringComparison.OrdinalIgnoreCase) ? summary.Wal : summary.BalanceWal;
+        return walField?.ToLowerInvariant() switch
+        {
+            "wal" => summary.Wal,
+            "netreductionwal" => summary.NetReductionWal,
+            _ => summary.BalanceWal
+        };
     }
 }
 

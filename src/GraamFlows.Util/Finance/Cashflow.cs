@@ -283,6 +283,26 @@ public class Cashflow
         return wal;
     }
 
+    /// <summary>
+    ///     The average life of the balance's net reductions: each fall of the balance (or notional) from
+    ///     one payment date to the next, times the 30/360 years from settlement to that date, over the sum
+    ///     of the falls. A rise counts as no reduction, where <see cref="BalanceWeightedAverageLife" />
+    ///     nets it off; the two are equal for a balance that never rises.
+    /// </summary>
+    public double NetReductionWeightedAverageLife()
+    {
+        var dayCount = new Thirty360Us();
+        double weighted = 0, total = 0;
+        foreach (var cf in CashFlowStream.Cashflows.Where(cf => cf.CashflowDate >= CashFlowStream.SettleDate))
+        {
+            var reduction = Math.Max(0, cf.PrevBalance - cf.Balance);
+            weighted += reduction * dayCount.YearFraction(CashFlowStream.SettleDate, cf.CashflowDate);
+            total += reduction;
+        }
+
+        return total < .01 ? 0 : weighted / total;
+    }
+
     public double[] PrinWindowMos()
     {
         var prinWin = PrinWindowYear();

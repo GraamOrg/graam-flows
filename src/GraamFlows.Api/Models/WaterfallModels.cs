@@ -2196,6 +2196,15 @@ public class TrancheSummaryDto
     /// </summary>
     public double? BalanceWal { get; set; }
 
+    /// <summary>
+    ///     WAL from the balance's net reductions alone, on a Thirty360Us day count —
+    ///     <c>Cashflow.NetReductionWeightedAverageLife()</c>. A balance that grows (accrued interest added to
+    ///     it, or an accrual class behind it) is no reduction here, where <see cref="BalanceWal" /> nets
+    ///     the growth off; the two are equal for a balance that never grows. The definition agency REMIC
+    ///     supplements state for their decrement tables. Null when the balance never falls.
+    /// </summary>
+    public double? NetReductionWal { get; set; }
+
     public double TotalPrincipal { get; set; }
     public double TotalInterest { get; set; }
     public double TotalExpense { get; set; } // Total expense for expense tranches
